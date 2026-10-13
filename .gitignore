@@ -182,3 +182,7 @@ cython_debug/
 
 #vscode插件
 .kagent/
+
+# RaspBeat 运行时产物
+grade.json
+song/*/score/

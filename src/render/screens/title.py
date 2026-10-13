@@ -1,0 +1,49 @@
+"""主标题界面：title.png + Press Any Key 闪烁 + titleMusic 循环。"""
+from __future__ import annotations
+
+from typing import Optional
+
+from config import CONFIG
+from core.events import StateChange
+from content.models import InputType, State
+from render.framebuffer import Framebuffer
+from render.image import blit
+from .base import ScreenBase
+
+
+class TitleScreen(ScreenBase):
+    def __init__(self, ctx, app=None):
+        super().__init__(ctx, app)
+        self._entered_ms: Optional[int] = None
+
+    def enter(self, *args, **kwargs) -> None:
+        self._entered_ms = None
+        if self.app is not None:
+            self.app.start_title_music()
+
+    def handle_event(self, event) -> Optional[StateChange]:
+        if event.type is InputType.DOWN:
+            if self.app is not None:
+                self.app.stop_title_music()
+            return StateChange(to_state=State.SONG_SELECT)
+        return None
+
+    def update(self, now_ms: int) -> None:
+        if self._entered_ms is None:
+            self._entered_ms = now_ms
+
+    def render(self, fb: Framebuffer) -> None:
+        fb.clear()
+        ui = CONFIG.UI
+        title = self.ctx.image(CONFIG.PATHS.TITLE_IMG)
+        if title:
+            blit(fb, title, *ui.TITLE_IMG_POS, transparent=True)
+
+        # Press Any Key：周期 200ms，显示 50ms，隐藏 150ms
+        now = self._entered_ms or 0
+        period = CONFIG.TIMING.TITLE_FLASH_PERIOD_MS
+        on = CONFIG.TIMING.TITLE_FLASH_ON_MS
+        if (now % period) < on:
+            press = self.ctx.image(CONFIG.PATHS.PRESS_ANY_KEY)
+            if press:
+                blit(fb, press, *ui.PRESS_ANY_KEY_POS, transparent=True)

@@ -1,0 +1,204 @@
+"""Runtime：编排 FPGA worker / Game / Render / Display，维护 App 服务。
+
+注意：本版本为单线程可测试实现，线程化（display worker / fpga worker）在硬件整合
+阶段（M17）按 docs/ARCHITECTURE.md 的线程模型补齐。
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import List, Optional
+
+from config import CONFIG
+from content.models import GameResult, State
+from audio.preview_player import PreviewPlayer
+from content.song_catalog import RANDOM_ENTRY, SongCatalog, build_catalog
+from core.game_clock import GameClock
+from core.state_machine import StateMachine
+from gameplay.game_session import GameSession
+from hardware.fpga_link import FpgaLink
+from render.framebuffer import Framebuffer
+from render.screens.base import RenderContext
+from storage.grade_store import GradeStore
+from storage.screenshot import save_screenshot
+
+
+class Runtime:
+    def __init__(self, fpga: FpgaLink, display=None, grade_store: Optional[GradeStore] = None) -> None:
+        self.fpga = fpga
+        self.display = display
+        self.ctx = RenderContext()
+        self.clock = GameClock()
+        self.grade_store = grade_store if grade_store is not None else GradeStore()
+        self.catalog: SongCatalog = SongCatalog()
+        self.preview = PreviewPlayer()
+        self.sm = StateMachine(self.ctx, self)
+
+        self.load_progress = 0.0
+        self.load_errors: List[str] = []
+        self.session: Optional[GameSession] = None
+        self.current_result: Optional[GameResult] = None
+        self._current_song_id: Optional[str] = None
+        self._return_song_id: Optional[str] = RANDOM_ENTRY
+        self.shutdown = False
+        self.fb = Framebuffer()
+
+    # ---- 状态机钩子 ----
+
+    def on_transition(self, to_state: State, payload: dict) -> None:
+        if to_state is State.GAME_PREPARE:
+            self._return_song_id = payload.get("return_to", self._current_song_id or RANDOM_ENTRY)
+            song_id = payload.get("song_id") or self._current_song_id
+            self._start_game(song_id)
+        elif to_state is State.PLAYING:
+            if payload.get("command") == "continue" and self.session is not None:
+                if self.session.state == GameSession.PAUSE:
+                    self.session.resume()
+        elif to_state is State.SONG_SELECT:
+            if "return_to" not in payload:
+                payload["return_to"] = self._return_song_id
+            self._stop_session()
+            self.current_result = None
+        elif to_state is State.SHUTDOWN:
+            self.shutdown = True
+
+    # ---- App 服务（screens 使用） ----
+
+    def start_title_music(self) -> None:
+        self.fpga.stop_game()
+        self.fpga.clear_audio()
+
+    def stop_title_music(self) -> None:
+        self.fpga.clear_audio()
+
+    def stop_all_music(self) -> None:
+        self.fpga.stop_game()
+        self.fpga.clear_audio()
+
+    def start_preview(self, song_id: str) -> None:
+        # 预览音乐事件在硬件整合阶段接入 FPGA；此处维护逻辑状态
+        if song_id == RANDOM_ENTRY or self.catalog.get(song_id) is None:
+            self.preview.stop()
+            return
+        self.preview.start(self.catalog.get(song_id))
+
+    def stop_preview(self) -> None:
+        self.preview.stop()
+
+    def pause_game_music(self) -> None:
+        if self.session is not None:
+            self.session.fpga.pause_game()
+
+    def current_snapshot(self):
+        if self.session is not None:
+            return self.session.snapshot()
+        return None
+
+    def current_song_id(self) -> Optional[str]:
+        return self._current_song_id
+
+    def return_song_id(self) -> str:
+        return self._return_song_id or RANDOM_ENTRY
+
+    # ---- 引导 ----
+
+    def boot(self) -> None:
+        self.sm.transition(State.LOADING)
+        # 1) 屏幕硬件 5%
+        self.load_progress = 0.05
+        # 2) FPGA 自检 10%
+        if self.fpga.ping():
+            self.load_progress += 0.10
+        else:
+            self.load_errors.append("FPGA PING 失败")
+        # 3) 蜂鸣器自检 5%
+        self.load_progress += 0.05
+        # 4) grade.json 10%
+        self.grade_store.load()
+        self.load_progress += 0.10
+        # 5) 歌曲资源 70%
+        def on_song(frac: float) -> None:
+            self.load_progress = 0.30 + 0.70 * frac
+        self.catalog = build_catalog(progress_callback=on_song)
+        self.load_errors.extend(str(e) for e in self.catalog.errors if e.fatal)
+        self.load_progress = 1.0
+
+        if not self.catalog.packages:
+            self.load_errors.append("无有效歌曲，启动失败")
+        self.sm.transition(State.TITLE)
+
+    # ---- 游戏 ----
+
+    def _start_game(self, song_id: Optional[str]) -> None:
+        if song_id is None:
+            return
+        pkg = self.catalog.get(song_id)
+        if pkg is None:
+            self.load_errors.append(f"歌曲 {song_id} 无效")
+            self.sm.transition(State.SONG_SELECT)
+            return
+        self._current_song_id = song_id
+        self.session = GameSession(pkg, self.fpga, self.clock)
+        self.session.prepare()
+
+    def _stop_session(self) -> None:
+        if self.session is not None:
+            self.session.stop()
+        self.session = None
+
+    def _finish_game(self) -> None:
+        if self.session is None:
+            return
+        now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        result = self.session.finish(now)
+        self.current_result = result
+        try:
+            self.grade_store.record(result)
+            self.grade_store.save()
+        except OSError as exc:
+            self.load_errors.append(f"grade.json 写入失败: {exc}")
+        self.sm.transition(State.RESULT)
+        # 结束画面完成后保存截图
+        self.sm.render(self.fb)
+        try:
+            save_screenshot(self.fb, result.song_id)
+        except OSError as exc:
+            self.load_errors.append(f"截图保存失败: {exc}")
+
+    # ---- 主循环 ----
+
+    def step(self, now_ms: int) -> None:
+        if self.shutdown:
+            return
+        state = self.sm.state
+        if state in (State.GAME_PREPARE, State.PLAYING, State.PAUSE):
+            self._step_game(now_ms)
+        else:
+            events, _ = self.fpga.poll()
+            for e in events:
+                self.sm.handle_event(e)
+            self.sm.update(now_ms)
+        self.sm.render(self.fb)
+        if self.display is not None:
+            self.display.write(self.fb)
+
+    def _step_game(self, now_ms: int) -> None:
+        state = self.sm.state
+        if state is State.GAME_PREPARE:
+            if self.session is not None and self.session.update_prepare(now_ms):
+                self.session.start_playing()
+                self.sm.transition(State.PLAYING)
+        elif state is State.PLAYING:
+            if self.session is not None:
+                self.session.tick()
+                if self.session.state == GameSession.ENDED:
+                    self._finish_game()
+        elif state is State.PAUSE:
+            events, _ = self.fpga.poll()
+            for e in events:
+                self.sm.handle_event(e)
+            self.sm.update(now_ms)
+
+    def close(self) -> None:
+        if self.session is not None:
+            self.session.stop()
+        self.fpga.close()

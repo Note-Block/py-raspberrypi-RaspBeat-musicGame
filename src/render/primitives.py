@@ -69,7 +69,7 @@ def fill_polygon(fb: Framebuffer, points: Sequence[Point], value: int = 1) -> No
         return
     ys = [p[1] for p in points]
     y_min, y_max = min(ys), max(ys)
-    for y in range(y_min, y_max + 1):
+    for y in range(int(round(y_min)), int(round(y_max)) + 1):
         xs: List[float] = []
         n = len(points)
         for i in range(n):
@@ -87,3 +87,25 @@ def fill_polygon(fb: Framebuffer, points: Sequence[Point], value: int = 1) -> No
 
 def quad(fb: Framebuffer, p1: Point, p2: Point, p3: Point, p4: Point, value: int = 1) -> None:
     fill_polygon(fb, [p1, p2, p3, p4], value)
+
+
+def fill_polygon_checker(fb: Framebuffer, points: Sequence[Point]) -> None:
+    """棋盘填充多边形：逻辑像素 x+y 为偶数 -> 白。"""
+    if len(points) < 3:
+        return
+    ys = [p[1] for p in points]
+    y_min, y_max = min(ys), max(ys)
+    n = len(points)
+    for y in range(int(round(y_min)), int(round(y_max)) + 1):
+        xs: List[float] = []
+        for i in range(n):
+            x0, y0 = points[i]
+            x1, y1 = points[(i + 1) % n]
+            if (y0 <= y < y1) or (y1 <= y < y0):
+                xs.append(x0 + (y - y0) * (x1 - x0) / (y1 - y0))
+        xs.sort()
+        for k in range(0, len(xs) - 1, 2):
+            xa = int(round(xs[k]))
+            xb = int(round(xs[k + 1]))
+            for x in range(min(xa, xb), max(xa, xb) + 1):
+                fb.set_pixel(x, y, 1 if ((x + y) & 1) == 0 else 0)
