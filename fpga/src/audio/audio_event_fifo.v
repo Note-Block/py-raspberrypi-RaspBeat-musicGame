@@ -1,0 +1,62 @@
+// audio_event_fifo: 未来音乐事件 FIFO。
+// 事件：target_tick(32), voice_id(3), midi_note(7), duration_tick(32)。
+// 提供 empty/full 与 last_target（队列末事件时间，供 horizon 查询）。
+`timescale 1ns / 1ps
+module audio_event_fifo #(
+    parameter int DEPTH = 512
+)(
+    input  wire        clk,
+    input  wire        rst,
+    input  wire        push,
+    input  wire [31:0] target_tick,
+    input  wire [2:0]  voice_id,
+    input  wire [6:0]  midi_note,
+    input  wire [31:0] duration_tick,
+    input  wire        pop,
+    output reg  [31:0] o_target_tick,
+    output reg  [2:0]  o_voice_id,
+    output reg  [6:0]  o_midi_note,
+    output reg  [31:0] o_duration_tick,
+    output wire        empty,
+    output wire        full,
+    output reg  [31:0] last_target
+);
+    localparam int ADDR_W = $clog2(DEPTH);
+    reg [31:0] m_target [DEPTH];
+    reg [2:0]  m_voice  [DEPTH];
+    reg [6:0]  m_note   [DEPTH];
+    reg [31:0] m_dur    [DEPTH];
+    reg [ADDR_W:0] wr_ptr, rd_ptr;
+
+    wire w_full  = (wr_ptr[ADDR_W-1:0] == rd_ptr[ADDR_W-1:0]) && (wr_ptr[ADDR_W] != rd_ptr[ADDR_W]);
+    wire w_empty = (wr_ptr == rd_ptr);
+    assign full  = w_full;
+    assign empty = w_empty;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            wr_ptr <= 0; rd_ptr <= 0; last_target <= 0;
+        end else begin
+            if (push && !w_full) begin
+                m_target[wr_ptr[ADDR_W-1:0]] <= target_tick;
+                m_voice [wr_ptr[ADDR_W-1:0]] <= voice_id;
+                m_note  [wr_ptr[ADDR_W-1:0]] <= midi_note;
+                m_dur   [wr_ptr[ADDR_W-1:0]] <= duration_tick;
+                last_target <= target_tick + duration_tick;
+                wr_ptr <= wr_ptr + 1'b1;
+            end
+            if (pop && !w_empty) begin
+                rd_ptr <= rd_ptr + 1'b1;
+            end
+        end
+    end
+
+    always @(posedge clk) begin
+        if (pop && !w_empty) begin
+            o_target_tick  <= m_target[rd_ptr[ADDR_W-1:0]];
+            o_voice_id     <= m_voice [rd_ptr[ADDR_W-1:0]];
+            o_midi_note    <= m_note  [rd_ptr[ADDR_W-1:0]];
+            o_duration_tick<= m_dur   [rd_ptr[ADDR_W-1:0]];
+        end
+    end
+endmodule

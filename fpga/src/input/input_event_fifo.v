@@ -1,0 +1,72 @@
+// input_event_fifo: 输入事件 FIFO。
+// 事件：key_id(3), type(1), game_tick(32), system_tick(32), sequence(32)。
+// 满时置 overflow，不静默覆盖旧输入。
+`timescale 1ns / 1ps
+module input_event_fifo #(
+    parameter int DEPTH = 64
+)(
+    input  wire        clk,
+    input  wire        rst,
+    input  wire        push,
+    input  wire [2:0]  key_id,
+    input  wire        ev_type,      // 0=UP 1=DOWN
+    input  wire [31:0] game_tick,
+    input  wire [31:0] system_tick,
+    input  wire [31:0] sequence,
+    input  wire        pop,
+    output reg  [2:0]  o_key_id,
+    output reg         o_type,
+    output reg  [31:0] o_game_tick,
+    output reg  [31:0] o_system_tick,
+    output reg  [31:0] o_sequence,
+    output wire        empty,
+    output wire        full,
+    output reg         overflow
+);
+    localparam int ADDR_W = $clog2(DEPTH);
+    reg [2:0]  mem_key [DEPTH];
+    reg        mem_type [DEPTH];
+    reg [31:0] mem_game [DEPTH];
+    reg [31:0] mem_sys  [DEPTH];
+    reg [31:0] mem_seq  [DEPTH];
+
+    reg [ADDR_W:0] wr_ptr, rd_ptr;  // 多一位便于判断满/空
+
+    wire fifo_full  = (wr_ptr[ADDR_W-1:0] == rd_ptr[ADDR_W-1:0]) && (wr_ptr[ADDR_W] != rd_ptr[ADDR_W]);
+    wire fifo_empty = (wr_ptr == rd_ptr);
+
+    assign full  = fifo_full;
+    assign empty = fifo_empty;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            wr_ptr <= 0;
+            rd_ptr <= 0;
+            overflow <= 1'b0;
+        end else begin
+            if (push && !fifo_full) begin
+                mem_key [wr_ptr[ADDR_W-1:0]] <= key_id;
+                mem_type[wr_ptr[ADDR_W-1:0]] <= ev_type;
+                mem_game[wr_ptr[ADDR_W-1:0]] <= game_tick;
+                mem_sys [wr_ptr[ADDR_W-1:0]] <= system_tick;
+                mem_seq [wr_ptr[ADDR_W-1:0]] <= sequence;
+                wr_ptr <= wr_ptr + 1'b1;
+            end else if (push && fifo_full) begin
+                overflow <= 1'b1;
+            end
+            if (pop && !fifo_empty) begin
+                rd_ptr <= rd_ptr + 1'b1;
+            end
+        end
+    end
+
+    always @(posedge clk) begin
+        if (pop && !fifo_empty) begin
+            o_key_id     <= mem_key [rd_ptr[ADDR_W-1:0]];
+            o_type       <= mem_type[rd_ptr[ADDR_W-1:0]];
+            o_game_tick  <= mem_game[rd_ptr[ADDR_W-1:0]];
+            o_system_tick<= mem_sys [rd_ptr[ADDR_W-1:0]];
+            o_sequence   <= mem_seq [rd_ptr[ADDR_W-1:0]];
+        end
+    end
+endmodule

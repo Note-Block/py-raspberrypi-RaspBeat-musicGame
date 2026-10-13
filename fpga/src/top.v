@@ -1,0 +1,207 @@
+// top: Basys 3 顶层。只做模块连线/时钟/IO 分配，不承载完整业务协议。
+// 职责：100MHz -> 时间 -> SPI从机 + 协议 -> 输入采集 + 音频执行。
+`timescale 1ns / 1ps
+module top(
+    input  wire        clk100,     // W5
+    input  wire [4:0]  keys_in,    // K1~K5（JB1/2/3/4/7）
+    input  wire        spi_sclk,   // JC1
+    input  wire        spi_mosi,   // JC2
+    output wire        spi_miso,   // JC3
+    input  wire        spi_cs,     // JC4
+    output wire [7:0]  buzzers     // JA1/2/3/4/7/8/9/10 -> Voice1~8
+);
+    wire clk;
+    wire rst = 1'b0;   // 复位由外部按键/上电复位提供，可接入板级 reset
+
+    clock_gen u_clk(.clk100(clk100), .rst(rst), .clk(clk));
+
+    // ---- 时间 ----
+    wire [31:0] system_tick;
+    wire tick_pulse;
+    system_timer u_sys(.clk(clk), .rst(rst), .system_tick(system_tick), .tick_pulse(tick_pulse));
+
+    wire [31:0] game_tick;
+    reg  game_start, game_pause, game_resume, game_stop;
+    game_timer u_game(.clk(clk), .rst(rst), .tick_pulse(tick_pulse),
+                      .start(game_start), .pause(game_pause), .resume(game_resume),
+                      .stop(game_stop), .game_tick(game_tick));
+
+    // ---- SPI ----
+    wire rx_push, rx_full;
+    wire [7:0] rx_byte;
+    wire rx_pop;
+    wire rx_empty;
+    wire [7:0] rx_dout;
+    wire tx_push, tx_full;
+    wire [7:0] tx_byte;
+    wire tx_pop;
+    wire tx_empty;
+    wire [7:0] tx_dout;
+
+    spi_slave u_spi(.clk(clk), .rst(rst), .sclk(spi_sclk), .mosi(spi_mosi), .cs(spi_cs),
+                    .miso(spi_miso), .rx_push(rx_push), .rx_byte(rx_byte),
+                    .tx_pop(tx_pop), .tx_empty(tx_empty), .tx_byte(tx_dout));
+
+    rx_fifo u_rxf(.clk(clk), .rst(rst), .push(rx_push), .din(rx_byte),
+                  .pop(rx_pop), .dout(rx_dout), .empty(rx_empty), .full(rx_full));
+    tx_fifo u_txf(.clk(clk), .rst(rst), .push(tx_push), .din(tx_byte),
+                  .pop(tx_pop), .dout(tx_dout), .empty(tx_empty), .full(tx_full));
+
+    // ---- 协议 ----
+    wire pkt_valid;
+    wire [7:0] pkt_type;
+    wire [7:0] pkt_flags;
+    wire [31:0] pkt_sequence;
+    wire payload_valid;
+    wire [7:0] payload_byte;
+    wire [7:0] parser_error;
+    wire parser_error_valid;
+
+    packet_parser u_parser(.clk(clk), .rst(rst), .rx_byte(rx_dout), .rx_valid(rx_pop),
+                           .pkt_valid(pkt_valid), .pkt_type(pkt_type), .pkt_flags(pkt_flags),
+                           .pkt_sequence(pkt_sequence), .payload_valid(payload_valid),
+                           .payload_byte(payload_byte), .error_code(parser_error),
+                           .error_valid(parser_error_valid));
+
+    // AUDIO_NOTE payload 捕获（10 字节）
+    reg [79:0] audio_buf;
+    reg [3:0]  audio_cnt;
+    wire audio_note_ready = pkt_valid && (pkt_type == 8'h0B);  // AUDIO_NOTE
+
+    always @(posedge clk) begin
+        if (rst) begin
+            audio_buf <= 0; audio_cnt <= 0;
+        end else begin
+            if (payload_valid) begin
+                audio_buf <= {audio_buf[71:0], payload_byte};
+                audio_cnt <= audio_cnt + 1'b1;
+            end
+            if (pkt_valid) audio_cnt <= 0;
+        end
+    end
+
+    // ---- 输入采集 ----
+    wire [4:0] key_sync, key_stable;
+    wire [4:0] key_down, key_up;
+    genvar ki;
+    generate
+        for (ki = 0; ki < 5; ki = ki + 1) begin : gen_key
+            input_sync u_sync(.clk(clk), .d(keys_in[ki]), .q(key_sync[ki]));
+            debounce u_deb(.clk(clk), .rst(rst), .tick_pulse(tick_pulse), .in(key_sync[ki]), .out(key_stable[ki]));
+            edge_detector u_edge(.clk(clk), .rst(rst), .in(key_stable[ki]), .down(key_down[ki]), .up(key_up[ki]));
+        end
+    endgenerate
+
+    // 输入事件 -> input_event_fifo
+    reg  [31:0] input_seq;
+    reg         ififo_push;
+    reg  [2:0]  ififo_key;
+    reg         ififo_type;
+    wire [2:0]  o_key; wire o_type;
+    wire [31:0] o_game, o_sys, o_seq;
+    wire ififo_empty, ififo_full, ififo_overflow;
+    reg         ififo_pop;
+
+    input_event_fifo u_ievf(.clk(clk), .rst(rst), .push(ififo_push),
+        .key_id(ififo_key), .ev_type(ififo_type), .game_tick(game_tick),
+        .system_tick(system_tick), .sequence(input_seq),
+        .pop(ififo_pop), .o_key_id(o_key), .o_type(o_type),
+        .o_game_tick(o_game), .o_system_tick(o_sys), .o_sequence(o_seq),
+        .empty(ififo_empty), .full(ififo_full), .overflow(ififo_overflow));
+
+    integer k;
+    always @(posedge clk) begin
+        if (rst) begin
+            input_seq <= 0; ififo_push <= 0;
+        end else begin
+            ififo_push <= 1'b0;
+            for (k = 0; k < 5; k = k + 1) begin
+                if (key_down[k] || key_up[k]) begin
+                    ififo_push <= 1'b1;
+                    ififo_key  <= k[2:0];
+                    ififo_type <= key_down[k];
+                    input_seq  <= input_seq + 1'b1;
+                end
+            end
+        end
+    end
+
+    // ---- 音频 ----
+    wire af_push, af_pop, af_empty;
+    wire [31:0] af_target; wire [2:0] af_voice; wire [6:0] af_note; wire [31:0] af_dur;
+    audio_event_fifo u_af(.clk(clk), .rst(rst), .push(af_push),
+        .target_tick(audio_buf[31:0]), .voice_id(audio_buf[39:32]),
+        .midi_note(audio_buf[46:40]), .duration_tick(audio_buf[79:48]),
+        .pop(af_pop), .o_target_tick(af_target), .o_voice_id(af_voice),
+        .o_midi_note(af_note), .o_duration_tick(af_dur), .empty(af_empty), .full());
+
+    wire sch_start, sch_stop, sch_stop_all;
+    wire [2:0] sch_start_id, sch_stop_id;
+    wire [6:0] sch_start_note;
+    audio_scheduler u_sched(.clk(clk), .rst(rst), .game_tick(game_tick),
+        .fifo_empty(af_empty), .ev_target(af_target), .ev_voice(af_voice),
+        .ev_note(af_note), .ev_dur(af_dur), .fifo_pop(af_pop),
+        .start_pulse(sch_start), .start_id(sch_start_id), .start_note(sch_start_note),
+        .stop_pulse(sch_stop), .stop_id(sch_stop_id), .stop_all(sch_stop_all),
+        .ctrl_stop_all(game_stop));
+
+    voice_bank u_vb(.clk(clk), .rst(rst), .start_pulse(sch_start), .start_id(sch_start_id),
+        .start_note(sch_start_note), .stop_pulse(sch_stop), .stop_id(sch_stop_id),
+        .stop_all(sch_stop_all), .out(buzzers));
+
+    // ---- 命令执行 ----
+    reg [31:0] out_seq;
+    reg b_pong, b_input_event, b_time_status;
+    reg [31:0] b_ev_seq; reg [2:0] b_ev_key; reg b_ev_type;
+    reg [31:0] b_ev_game, b_ev_sys;
+    reg [31:0] b_status_game, b_status_sys;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0;
+            b_pong <= 0; b_input_event <= 0; b_time_status <= 0; out_seq <= 0;
+        end else begin
+            game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0;
+            b_pong <= 0; b_input_event <= 0; b_time_status <= 0;
+
+            if (pkt_valid) begin
+                case (pkt_type)
+                    8'h01: begin b_pong <= 1; end                          // PING
+                    8'h03: begin b_time_status <= 1; b_status_game <= game_tick; b_status_sys <= system_tick; end // SYNC_REQ
+                    8'h05: begin game_start <= 0; game_stop <= 1; end      // RESET
+                    8'h06: begin game_stop <= 1; end                       // PREPARE_GAME
+                    8'h07: begin game_start <= 1; end                      // START_GAME
+                    8'h08: begin game_pause <= 1; end                      // PAUSE_GAME
+                    8'h09: begin game_resume <= 1; end                     // RESUME_GAME
+                    8'h0A: begin game_stop <= 1; end                       // STOP_GAME
+                    8'h0F: begin b_time_status <= 1; b_status_game <= game_tick; b_status_sys <= system_tick; end // TIME_REQ
+                    default: ;
+                endcase
+            end
+            // 输入事件 -> builder（builder 空闲时）
+            if (!ififo_empty && !b_input_event && !b_pong && !b_time_status) begin
+                ififo_pop <= 1;
+                b_input_event <= 1;
+                b_ev_key <= o_key; b_ev_type <= o_type;
+                b_ev_game <= o_game; b_ev_sys <= o_sys; b_ev_seq <= o_seq;
+                out_seq <= out_seq + 1'b1;
+            end else begin
+                ififo_pop <= 0;
+            end
+        end
+    end
+
+    wire builder_busy;
+    packet_builder u_builder(.clk(clk), .rst(rst),
+        .send_pong(b_pong), .send_input_event(b_input_event),
+        .ev_key(b_ev_key), .ev_type(b_ev_type), .ev_game_tick(b_ev_game),
+        .ev_system_tick(b_ev_sys), .ev_seq(b_ev_seq),
+        .send_time_status(b_time_status), .status_game_tick(b_status_game),
+        .status_system_tick(b_status_sys), .pkt_sequence(out_seq),
+        .tx_push(tx_push), .tx_byte(tx_byte), .tx_full(tx_full));
+
+    // AUDIO_NOTE 入队
+    assign af_push = audio_note_ready;
+    // AUDIO_CLEAR / 错误处理可在此扩展（M17 联调）
+
+endmodule

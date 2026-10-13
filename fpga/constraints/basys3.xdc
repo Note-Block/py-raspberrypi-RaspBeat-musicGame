@@ -1,0 +1,27 @@
+## Basys 3 Master XDC（默认建议，以实际板卡版本为准）
+## 时钟
+set_property -dict {PACKAGE_PIN W5 IOSTANDARD LVCMOS33} [get_ports clk100]
+create_clock -period 10.000 -name clk100 [get_ports clk100]
+
+## JA：8 个蜂鸣器输出（Voice1~8）
+set_property -dict {PACKAGE_PIN J1 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[0]}]
+set_property -dict {PACKAGE_PIN L2 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[1]}]
+set_property -dict {PACKAGE_PIN J2 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[2]}]
+set_property -dict {PACKAGE_PIN G2 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[3]}]
+set_property -dict {PACKAGE_PIN H1 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[4]}]
+set_property -dict {PACKAGE_PIN K2 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[5]}]
+set_property -dict {PACKAGE_PIN H2 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[6]}]
+set_property -dict {PACKAGE_PIN G3 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[7]}]
+
+## JB：K1~K5 输入（内部下拉，共阳键盘按下为 HIGH）
+set_property -dict {PACKAGE_PIN A14 IOSTANDARD LVCMOS33 PULLDOWN} [get_ports {keys_in[0]}]
+set_property -dict {PACKAGE_PIN A16 IOSTANDARD LVCMOS33 PULLDOWN} [get_ports {keys_in[1]}]
+set_property -dict {PACKAGE_PIN B15 IOSTANDARD LVCMOS33 PULLDOWN} [get_ports {keys_in[2]}]
+set_property -dict {PACKAGE_PIN B16 IOSTANDARD LVCMOS33 PULLDOWN} [get_ports {keys_in[3]}]
+set_property -dict {PACKAGE_PIN A15 IOSTANDARD LVCMOS33 PULLDOWN} [get_ports {keys_in[4]}]
+
+## JC：Pi <-> FPGA SPI（Mode 0）
+set_property -dict {PACKAGE_PIN K17 IOSTANDARD LVCMOS33} [get_ports spi_sclk]
+set_property -dict {PACKAGE_PIN M18 IOSTANDARD LVCMOS33} [get_ports spi_mosi]
+set_property -dict {PACKAGE_PIN N17 IOSTANDARD LVCMOS33} [get_ports spi_miso]
+set_property -dict {PACKAGE_PIN P18 IOSTANDARD LVCMOS33} [get_ports spi_cs]
