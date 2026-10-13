@@ -33,10 +33,26 @@ Raspberry Pi 侧：SPI0（GPIO8/9/10/11）、I2C1（GPIO2/3）。
 
 ## 安装 Python 依赖
 
-```bash
+**Windows 开发机**（纯逻辑/渲染，无需硬件）：
+
+```bat
 python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
+.venv\Scripts\activate
 pip install -r requirements.txt
+pip install -e .[dev]
+```
+
+**Raspberry Pi**（完整硬件）：
+
+```bash
+# 1. 启用 SPI 与 I2C 接口
+sudo raspi-config    # Interface Options -> SPI -> Yes；I2C -> Yes
+# 或直接改 /boot/firmware/config.txt 加：dtparam=spi=on dtparam=i2c_arm=on，然后重启
+
+# 2. 装依赖
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-pi.txt
 pip install -e .[dev]
 ```
 

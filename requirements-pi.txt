@@ -1,0 +1,5 @@
+# Raspberry Pi 专用依赖（包含通用依赖 + 硬件库）
+# 在 Pi 上执行：pip install -r requirements-pi.txt
+-r requirements.txt
+spidev>=3.6
+smbus2>=0.4.2
