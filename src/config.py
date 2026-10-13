@@ -222,6 +222,19 @@ class _Fonts:
 
     GLYPH_SPACING_PX = 1
 
+    # 特殊字符无法直接作为文件名（如 : ? / 在 Windows 非法），用安全名映射
+    CHAR_FILENAME = {
+        ",": "comma",
+        ".": "dot",
+        "-": "hyphen",
+        "_": "underscore",
+        ":": "colon",
+        "/": "slash",
+        "%": "percent",
+        "?": "question",
+        "!": "excl",
+    }
+
 
 class _Paths:
     """资源路径。"""
