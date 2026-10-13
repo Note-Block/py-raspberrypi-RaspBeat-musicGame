@@ -1,0 +1,281 @@
+"""RaspBeat 集中配置。
+
+只存配置，不实现业务逻辑。所有固定数值集中在此，业务代码不得散落魔法数字。
+
+UI 坐标均为文档规定的 1-based、左下角为原点的逻辑坐标；
+framebuffer 层负责唯一一次转换（见 render/framebuffer.py）。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+# 项目根目录 = src/ 的上一级
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class _Hardware:
+    """硬件参数。"""
+    # I2C 屏幕
+    DISPLAY_I2C_BUS = 1
+    DISPLAY_I2C_ADDRESS = None          # None -> 启动自检探测；探测到多个候选则报错
+    DISPLAY_I2C_CLOCK_HZ = 400000
+    # SPI（Pi 主 / FPGA 从）
+    SPI_BUS = 0
+    SPI_DEVICE = 0                       # CE0
+    SPI_SPEED_HZ = 2000000               # bring-up 2 MHz，稳定后可提升
+    SPI_MODE = 0                         # CPOL=0, CPHA=0
+    # FPGA
+    FPGA_RESET_TIMEOUT_MS = 1000
+    FPGA_POLL_INTERVAL_MS = 2            # 无 IRQ，轮询周期 1~2ms
+    # 输入
+    KEY_ACTIVE_LEVEL = "HIGH"            # 共阳键盘按下为 HIGH；可改为 LOW
+    K5_ACTIVE_LEVEL = "HIGH"             # 触摸传感器实际电平需实测，保留可配置
+    KEY_DEBOUNCE_MS = 5
+
+
+class _Timing:
+    """时间参数。1 Game Tick = 100 us。"""
+    GAME_TICK_US = 100
+    TICKS_PER_SEC = 10000
+
+    PREPARE_MS = 3000
+    NOTE_ADVANCE_MS = 600
+    SONG_END_DELAY_MS = 3000
+
+    TITLE_FLASH_PERIOD_MS = 200
+    TITLE_FLASH_ON_MS = 50
+
+    PREVIEW_DELAY_MS = 200
+    PAUSE_HOLD_MS = 500
+    MENU_EXIT_HOLD_MS = 200
+    EXIT_CONFIRM_ARM_DELAY_MS = 500
+    RESULT_RETURN_DELAY_MS = 1000
+    JUDGMENT_DISPLAY_MS = 200
+
+    MARQUEE_IDLE_MS = 1000
+    MARQUEE_STEP_MS = 500
+
+    AUDIO_LOOKAHEAD_HIGH_MS = 3000
+    AUDIO_LOOKAHEAD_LOW_MS = 1500
+
+
+class _Judge:
+    """判定 / 成绩参数。"""
+    PURE_WINDOW_MS = 25
+    FAR_WINDOW_MS = 100
+    TOO_EARLY_IGNORE_MS = 150
+
+    START_HEALTH = 70
+    PURE_HEALTH = 2
+    FAR_HEALTH = 1
+    LOST_HEALTH = -10
+    HEALTH_MIN = 0
+    HEALTH_MAX = 100
+
+    FULL_SCORE = 1000
+
+
+class _Midi:
+    """MIDI / 谱面解析规则（见 docs/SPEC_CHANGES.md SC-1）。"""
+    CHART_NOTE_PITCHES = frozenset({10, 11, 12, 13})
+    # 谱面音高 -> lane（10->T4, 11->T3, 12->T2, 13->T1）
+    PITCH_TO_LANE = {10: 4, 11: 3, 12: 2, 13: 1}
+    # 长键判定阈值：谱面通道中位时长 >= 该值 -> 长键通道
+    CHART_LONG_MIN_MS = 120.0
+    DEFAULT_TEMPO_US = 500000          # MIDI 标准默认 120 BPM
+
+
+class _Render:
+    """渲染参数。"""
+    DISPLAY_FPS = 30
+    FRAMEBUFFER_W = 128
+    FRAMEBUFFER_H = 64
+
+    # 透视几何：L1~L5（1-based 左下角逻辑坐标）
+    LANE_LINES = {
+        "L1": ((1, 1), (64, 64)),
+        "L2": ((33, 1), (64, 64)),
+        "L3": ((64, 1), (65, 64)),   # 2px 中心线
+        "L4": ((96, 1), (65, 64)),
+        "L5": ((128, 1), (65, 64)),
+    }
+    JUDGE_LINE_Y = 10
+    JUDGE_LINE_X1 = 10
+    JUDGE_LINE_X2 = 119
+
+    NOTE_LENGTH_AT_JUDGE_PX = 8
+    NOTE_LENGTH_AT_VANISH_PX = 1
+    NOTE_EASING = "QUADRATIC_IN"
+
+    # 判定显示字符串
+    JUDGMENT_TEXT = {
+        "PURE": "PURE",
+        "FAR": "FAR_",    # _ 代表一个普通空格
+        "LOST": "LOST",
+    }
+
+
+class _Ui:
+    """界面坐标（1-based 左下角逻辑坐标）。"""
+    # 加载画面
+    LOADING_TITLE_POS = (42, 29)
+    LOADBAR_FRAME_POS = (1, 1)
+    LOADBAR_FILL_100_P1 = (2, 2)
+    LOADBAR_FILL_100_P2 = (127, 4)
+
+    # 标题画面
+    TITLE_IMG_POS = (18, 27)
+    PRESS_ANY_KEY_POS = (22, 10)
+
+    # 歌曲选择
+    SELECT_COVER_POS = (3, 15)
+    SELECT_COVER_FRAME_POS = (2, 14)
+    SELECT_SONG_NAME_POS = (2, 9)
+    SELECT_ARTIST_POS = (2, 3)
+    SELECT_CHART_AUTHOR_POS = (53, 63)   # 旋转 90°
+    SELECT_BPM_POS = (59, 63)            # 旋转 90°
+    SELECT_LIST_TOP_RIGHT = (1, 1)       # 屏幕右上角参考
+    SELECT_LIST_VISIBLE = 8
+    SELECT_LIST_CURRENT_INDEX = 4         # 0-based，中间第 5 个
+    SELECT_LIST_BAR_W = 64
+    SELECT_LIST_BAR_H = 9
+    SELECT_LIST_CURRENT_OFFSET_X = 5
+    SELECT_LIST_SCROLL_PX = 8
+    # 列表栏内文本（相对当前栏左下角）
+    SELECT_ITEM_NAME_POS = (3, 4)
+    SELECT_ITEM_SCORE_POS = (35, 3)
+    SELECT_ITEM_STATUS_POS = (52, 3)
+    SELECT_ITEM_GRADE_POS = (58, 3)
+
+    # 文本显示槽位（字符数）
+    SELECT_TITLE_MAX_CHARS = 12
+    SELECT_ARTIST_MAX_CHARS = 9
+    SELECT_CHART_AUTHOR_MAX_CHARS = 9
+    SELECT_BPM_MAX_CHARS = 5
+    SELECT_ITEM_NAME_MAX_CHARS = 7
+    GAME_TITLE_MAX_CHARS = 7
+    RESULT_TITLE_MAX_CHARS = 16
+
+    # 游戏画面
+    GAME_HEALTH_FRAME_POS = (1, 61)
+    GAME_HEALTH_FILL_100_P1 = (2, 62)
+    GAME_HEALTH_FILL_100_P2 = (49, 63)
+    GAME_GRADE_POS = (2, 55)
+    GAME_SCORE_POS = (10, 55)
+    GAME_COMBO_POS = (2, 49)
+    GAME_SONG_TIME_FRAME_TOP_RIGHT = (1, 1)
+    GAME_SONG_TIME_POS = (2, 6)          # 右上角参考系
+    GAME_TITLE_POS = (2, 12)             # 右上角参考系
+    JUDGMENT_POS = {1: (11, 3), 2: (43, 3), 3: (72, 3), 4: (103, 3)}
+
+    # 暂停
+    PAUSE_BG_P1 = (1, 54)
+    PAUSE_BG_P2 = (128, 10)
+    PAUSE_DIVIDER_Y = 38
+    PAUSE_TITLE_POS = (47, 44)
+    PAUSE_OPTION_POS = (44, 16)
+    PAUSE_ARROW_POS = {"CONTINUE": (35, 30), "REPLAY": (35, 23), "BACK_TO_MENU": (35, 16)}
+
+    # 结束展示
+    RESULT_HEALTH_FRAME_POS = (60, 1)
+    RESULT_COVER_FRAME_POS = (2, 14)
+    RESULT_COVER_POS = (3, 15)
+    RESULT_TITLE_POS = (63, 59)
+    RESULT_ARTIST_POS = (2, 8)
+    RESULT_BPM_POS = (2, 2)
+    RESULT_CHART_AUTHOR_POS = (54, 62)   # 旋转 90°
+    RESULT_GRADE_POS = (63, 40)
+    RESULT_SCORE_POS = (71, 40)
+    RESULT_STATUS_POS = (96, 40)
+    RESULT_HEALTH_CHART_P1 = (64, 20)
+    RESULT_HEALTH_CHART_P2 = (125, 63)
+    RESULT_STATS_COL1_TOP_LEFT = (63, 16)
+    RESULT_STATS_COL2_TOP_LEFT = (99, 16)
+
+    # 确认退出
+    EXIT_TITLE_POS = (28, 30)
+    EXIT_PRESS_KEY_POS = (17, 4)
+
+
+class _Fonts:
+    """字体资源。"""
+    FONT_3X4_DIR = PROJECT_ROOT / "res" / "font" / "3x4Font"
+    FONT_BIG_DIR = PROJECT_ROOT / "res" / "font" / "BigFont"
+    FONT_SCORE_BIG_DIR = PROJECT_ROOT / "res" / "font" / "scoreBigFont"
+    FONT_SCORE_NUM_DIR = PROJECT_ROOT / "res" / "font" / "scoreNumFont"
+
+    FONT_3X4_W = 3
+    FONT_3X4_H = 4
+    FONT_BIG_W = 5
+    FONT_BIG_H = 5
+    FONT_SCORE_BIG_W = 11
+    FONT_SCORE_BIG_H = 14
+    FONT_SCORE_NUM_W = 5
+    FONT_SCORE_NUM_H = 9
+
+    FONT_3X4_CHARS = (
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789,.-_:/%?!"
+    )
+    FONT_BIG_CHARS = "PFCLSABCD"
+    FONT_SCORE_BIG_CHARS = "ABCD"
+    FONT_SCORE_NUM_CHARS = "0123456789"
+
+    GLYPH_SPACING_PX = 1
+
+
+class _Paths:
+    """资源路径。"""
+    SONG_DIR = PROJECT_ROOT / "song"
+    RES_DIR = PROJECT_ROOT / "res"
+    GRADE_FILE = PROJECT_ROOT / "grade.json"
+
+    LOAD_IMG = RES_DIR / "load" / "loadImg.png"
+    LOAD_BAR = RES_DIR / "load" / "loadbar.png"
+
+    TITLE_IMG = RES_DIR / "title" / "title.png"
+    PRESS_ANY_KEY = RES_DIR / "title" / "pressAnyKey.png"
+    TITLE_MUSIC = RES_DIR / "title" / "titleMusic.mid"
+
+    MENU_COVER_FRAME = RES_DIR / "menu" / "coverFrame.png"
+    MENU_CHECK_RANDOM = RES_DIR / "menu" / "checkRandom.mid"
+
+    GAME_HEALTH = RES_DIR / "game" / "health.png"
+    GAME_SONG_TIME = RES_DIR / "game" / "songTime.png"
+
+    PAUSE_TITLE = RES_DIR / "pause" / "pauseTitle.png"
+    PAUSE_OPTION = RES_DIR / "pause" / "option.png"
+    PAUSE_CHECK_ARROW = RES_DIR / "pause" / "checkArrow.png"
+
+    SCORE_HEALTH = RES_DIR / "score" / "health.png"
+    SCORE_COMPLETE = RES_DIR / "score" / "complete.mid"
+    SCORE_FAIL = RES_DIR / "score" / "fail.mid"
+    SCORE_STAT_DIR = RES_DIR / "score" / "stat"
+
+    EXIT_TITLE = RES_DIR / "exit" / "exitTitle.png"
+    EXIT_PRESS_KEY = RES_DIR / "exit" / "pressKey.png"
+
+
+class Config:
+    HARDWARE = _Hardware
+    TIMING = _Timing
+    JUDGE = _Judge
+    MIDI = _Midi
+    RENDER = _Render
+    UI = _Ui
+    FONTS = _Fonts
+    PATHS = _Paths
+
+
+CONFIG = Config()
+
+
+# ---- 纯 tick/ms 换算（唯一权威实现，业务层不得另行编写换算公式） ----
+
+def ms_to_tick(ms: float) -> int:
+    """现实时间 ms -> Game tick（四舍五入到整数 tick）。"""
+    return int(round(ms * CONFIG.TIMING.TICKS_PER_SEC / 1000.0))
+
+
+def tick_to_ms(tick: int) -> float:
+    """Game tick -> 现实时间 ms。"""
+    return tick * 1000.0 / CONFIG.TIMING.TICKS_PER_SEC
