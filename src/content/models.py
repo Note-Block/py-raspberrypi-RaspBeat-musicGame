@@ -199,6 +199,14 @@ class JudgmentUnit:
 
 
 @dataclass(frozen=True)
+class JudgmentDisplay:
+    """每次 PURE/FAR/LOST 立即生成的判定显示事件（四个轨道独立）。"""
+    lane: int
+    result: JudgmentType
+    expire_time: int  # Game tick
+
+
+@dataclass(frozen=True)
 class AudioEvent:
     """已分配 Voice 的音频事件（Pi -> FPGA）。时间均为 Game tick。"""
     target_time: int
