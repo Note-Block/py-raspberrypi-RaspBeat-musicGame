@@ -1,0 +1,133 @@
+"""Milestone 02 测试：MIDI/谱面/元数据/验证/目录扫描。"""
+import json
+from pathlib import Path
+
+import pytest
+
+from config import CONFIG
+from content.chart_parser import parse_chart
+from content.midi_parser import parse_midi
+from content.models import NoteType
+from content.song_catalog import build_catalog
+from content.song_loader import load_song
+from content.validator import validate_chart, validate_cover_png, validate_grade_json, validate_json
+
+SONG_DIR = Path(__file__).resolve().parent.parent / "song"
+TESTSONG = SONG_DIR / "testSong"
+
+
+def test_parse_testsong():
+    r = parse_midi(TESTSONG / "testSong.mid")
+    assert abs(r.tempo_map.first_bpm - 120.0) < 1e-9
+    assert abs(r.tempo_map.total_ms - 35000.0) < 0.5
+    assert len(r.music_notes) == 628
+    assert len(r.chart_notes_raw) == 153
+
+
+def test_chart_single_long_by_channel():
+    r = parse_midi(TESTSONG / "testSong.mid")
+    chart = parse_chart(r.chart_notes_raw, r.tempo_map)
+    singles = [c for c in chart if c.type is NoteType.SINGLE]
+    longs = [c for c in chart if c.type is NoteType.LONG]
+    assert len(singles) == 119
+    assert len(longs) == 34
+    assert all(c.tail_time is None for c in singles)
+    assert all(c.tail_time is not None and c.tail_time > c.head_time for c in longs)
+
+
+def test_chart_lane_mapping():
+    r = parse_midi(TESTSONG / "testSong.mid")
+    chart = parse_chart(r.chart_notes_raw, r.tempo_map)
+    # 音高 10->lane4, 11->lane3, 12->lane2, 13->lane1（所有谱面音符都映射）
+    lanes = set(c.lane for c in chart)
+    assert lanes == {1, 2, 3, 4}
+
+
+def test_load_testsong_valid():
+    result = load_song("testSong")
+    assert result.is_valid
+    assert result.package is not None
+    assert result.package.song_id == "testSong"
+    assert result.package.meta.title == "Glory Max : Test Song"
+    assert result.package.bpm == 120.0
+    assert len(result.package.music_notes) == 628
+    assert len(result.package.chart_notes) == 153
+
+
+def test_catalog_contains_testsong():
+    catalog = build_catalog()
+    assert catalog.song_ids == ["testSong"]
+    assert catalog.errors == []
+    assert catalog.get("testSong") is not None
+    pkg = catalog.pick_random(rng=__import__("random").Random(0))
+    assert pkg.song_id == "testSong"
+
+
+# ---- validator ----
+
+def test_validate_missing_files(tmp_path):
+    from content.validator import validate_cover_png, validate_json
+    missing = tmp_path / "missing.png"
+    errs = validate_cover_png(missing)
+    assert any(e.error_code == "PNG_MISSING" for e in errs)
+    errs = validate_json(tmp_path / "x.json", 1000.0)
+    assert any(e.error_code == "JSON_MISSING" for e in errs)
+
+
+def test_validate_json_syntax_error(tmp_path):
+    p = tmp_path / "bad.json"
+    p.write_text("{ not json", encoding="utf-8")
+    errs = validate_json(p, 1000.0)
+    assert any(e.error_code == "JSON_SYNTAX" for e in errs)
+
+
+def test_validate_json_preview_range(tmp_path):
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({
+        "title": "T", "artist": "A", "chart_author": "C",
+        "preview_start_ms": 500, "preview_end_ms": 400,
+    }), encoding="utf-8")
+    errs = validate_json(p, 1000.0)
+    assert any(e.error_code == "JSON_PREVIEW_RANGE" for e in errs)
+
+
+def test_validate_json_preview_exceed(tmp_path):
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({
+        "title": "T", "artist": "A", "chart_author": "C",
+        "preview_start_ms": 0, "preview_end_ms": 5000,
+    }), encoding="utf-8")
+    errs = validate_json(p, 1000.0)
+    assert any(e.error_code == "JSON_PREVIEW_EXCEED" for e in errs)
+
+
+def test_validate_png_gray(tmp_path):
+    from PIL import Image
+    p = tmp_path / "gray.png"
+    Image.new("L", (4, 4), 128).save(p)
+    errs = validate_cover_png(p)
+    assert any(e.error_code == "PNG_NOT_1BIT" for e in errs)
+
+
+def test_validate_chart_overlap():
+    from content.models import ChartNote
+    notes = [
+        ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=1000),
+        ChartNote(note_id=1, lane=1, type=NoteType.SINGLE, head_time=1000),
+    ]
+    errs = validate_chart(notes)
+    assert any(e.error_code == "CHART_OVERLAP" for e in errs)
+
+
+def test_validate_chart_long_tail():
+    from content.models import ChartNote
+    notes = [ChartNote(note_id=0, lane=1, type=NoteType.LONG, head_time=1000, tail_time=1000)]
+    errs = validate_chart(notes)
+    assert any(e.error_code == "CHART_LONG_TAIL" for e in errs)
+
+
+def test_validate_grade_json_consistency(tmp_path):
+    p = tmp_path / "grade.json"
+    p.write_text(json.dumps({"s": {"best_score": 800, "best_status": "P"}}), encoding="utf-8")
+    errs = validate_grade_json(p)
+    assert any(e.error_code == "GRADE_P_INCONSISTENT" for e in errs)
