@@ -3,7 +3,7 @@
 // 提供 empty/full 与 last_target（队列末事件时间，供 horizon 查询）。
 `timescale 1ns / 1ps
 module audio_event_fifo #(
-    parameter int DEPTH = 512
+    parameter DEPTH = 512
 )(
     input  wire        clk,
     input  wire        rst,
@@ -21,11 +21,11 @@ module audio_event_fifo #(
     output wire        full,
     output reg  [31:0] last_target
 );
-    localparam int ADDR_W = $clog2(DEPTH);
-    reg [31:0] m_target [DEPTH];
-    reg [2:0]  m_voice  [DEPTH];
-    reg [6:0]  m_note   [DEPTH];
-    reg [31:0] m_dur    [DEPTH];
+    localparam ADDR_W = $clog2(DEPTH);
+    reg [31:0] m_target [0:DEPTH-1];
+    reg [2:0]  m_voice  [0:DEPTH-1];
+    reg [6:0]  m_note   [0:DEPTH-1];
+    reg [31:0] m_dur    [0:DEPTH-1];
     reg [ADDR_W:0] wr_ptr, rd_ptr;
 
     wire w_full  = (wr_ptr[ADDR_W-1:0] == rd_ptr[ADDR_W-1:0]) && (wr_ptr[ADDR_W] != rd_ptr[ADDR_W]);

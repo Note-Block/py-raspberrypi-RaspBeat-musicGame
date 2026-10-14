@@ -1,7 +1,7 @@
 // nco: 32bit 相位累加器，输出 50% 占空比方波（最高位）。
 `timescale 1ns / 1ps
 module nco #(
-    parameter int PHASE_W = 32
+    parameter PHASE_W = 32
 )(
     input  wire                 clk,
     input  wire                 rst,

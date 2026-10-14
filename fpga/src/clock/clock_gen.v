@@ -3,7 +3,7 @@
 // 不要在普通逻辑里用组合逻辑制造时钟。
 `timescale 1ns / 1ps
 module clock_gen #(
-    parameter int CLKIN_FREQ_HZ = 100_000_000
+    parameter CLKIN_FREQ_HZ = 100000000
 )(
     input  wire clk100,
     input  wire rst,

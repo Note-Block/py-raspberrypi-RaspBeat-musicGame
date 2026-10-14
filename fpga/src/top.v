@@ -21,10 +21,11 @@ module top(
     system_timer u_sys(.clk(clk), .rst(rst), .system_tick(system_tick), .tick_pulse(tick_pulse));
 
     wire [31:0] game_tick;
+    wire game_running;
     reg  game_start, game_pause, game_resume, game_stop;
     game_timer u_game(.clk(clk), .rst(rst), .tick_pulse(tick_pulse),
                       .start(game_start), .pause(game_pause), .resume(game_resume),
-                      .stop(game_stop), .game_tick(game_tick));
+                      .stop(game_stop), .game_tick(game_tick), .running(game_running));
 
     // ---- SPI ----
     wire rx_push, rx_full;
@@ -47,6 +48,14 @@ module top(
     tx_fifo u_txf(.clk(clk), .rst(rst), .push(tx_push), .din(tx_byte),
                   .pop(tx_pop), .dout(tx_dout), .empty(tx_empty), .full(tx_full));
 
+    // rx_fifo 首字节流水：pop 后下一周期 dout 有效；parser 用 rx_valid_q 收字节
+    assign rx_pop = !rx_empty;
+    reg rx_valid_q;
+    always @(posedge clk) begin
+        if (rst) rx_valid_q <= 1'b0;
+        else rx_valid_q <= rx_pop;
+    end
+
     // ---- 协议 ----
     wire pkt_valid;
     wire [7:0] pkt_type;
@@ -57,7 +66,7 @@ module top(
     wire [7:0] parser_error;
     wire parser_error_valid;
 
-    packet_parser u_parser(.clk(clk), .rst(rst), .rx_byte(rx_dout), .rx_valid(rx_pop),
+    packet_parser u_parser(.clk(clk), .rst(rst), .rx_byte(rx_dout), .rx_valid(rx_valid_q),
                            .pkt_valid(pkt_valid), .pkt_type(pkt_type), .pkt_flags(pkt_flags),
                            .pkt_sequence(pkt_sequence), .payload_valid(payload_valid),
                            .payload_byte(payload_byte), .error_code(parser_error),
@@ -130,8 +139,8 @@ module top(
     wire af_push, af_pop, af_empty;
     wire [31:0] af_target; wire [2:0] af_voice; wire [6:0] af_note; wire [31:0] af_dur;
     audio_event_fifo u_af(.clk(clk), .rst(rst), .push(af_push),
-        .target_tick(audio_buf[31:0]), .voice_id(audio_buf[39:32]),
-        .midi_note(audio_buf[46:40]), .duration_tick(audio_buf[79:48]),
+        .target_tick(audio_buf[79:48]), .voice_id(audio_buf[42:40]),
+        .midi_note(audio_buf[38:32]), .duration_tick(audio_buf[31:0]),
         .pop(af_pop), .o_target_tick(af_target), .o_voice_id(af_voice),
         .o_midi_note(af_note), .o_duration_tick(af_dur), .empty(af_empty), .full());
 

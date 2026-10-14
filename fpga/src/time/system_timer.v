@@ -2,16 +2,16 @@
 // 同时输出每 100us 一个周期的 tick_pulse，供 game_timer/debounce 使用。
 `timescale 1ns / 1ps
 module system_timer #(
-    parameter int CLK_FREQ_HZ = 100_000_000,   // 100MHz
-    parameter int TICK_US     = 100             // 1 game tick = 100us
+    parameter CLK_FREQ_HZ = 100000000,   // 100MHz
+    parameter TICK_US     = 100             // 1 game tick = 100us
 )(
     input  wire        clk,
     input  wire        rst,
     output reg  [31:0] system_tick,
     output reg         tick_pulse
 );
-    localparam int CYCLES_PER_TICK = CLK_FREQ_HZ * TICK_US / 1_000_000;  // 10000
-    localparam int CNT_W = $clog2(CYCLES_PER_TICK);
+    localparam CYCLES_PER_TICK = CLK_FREQ_HZ / 1000000 * TICK_US;  // 10000
+    localparam CNT_W = $clog2(CYCLES_PER_TICK);
 
     reg [CNT_W-1:0] cnt;
 

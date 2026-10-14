@@ -3,7 +3,7 @@
 // 满时置 overflow，不静默覆盖旧输入。
 `timescale 1ns / 1ps
 module input_event_fifo #(
-    parameter int DEPTH = 64
+    parameter DEPTH = 64
 )(
     input  wire        clk,
     input  wire        rst,
@@ -23,12 +23,12 @@ module input_event_fifo #(
     output wire        full,
     output reg         overflow
 );
-    localparam int ADDR_W = $clog2(DEPTH);
-    reg [2:0]  mem_key [DEPTH];
-    reg        mem_type [DEPTH];
-    reg [31:0] mem_game [DEPTH];
-    reg [31:0] mem_sys  [DEPTH];
-    reg [31:0] mem_seq  [DEPTH];
+    localparam ADDR_W = $clog2(DEPTH);
+    reg [2:0]  mem_key [0:DEPTH-1];
+    reg        mem_type [0:DEPTH-1];
+    reg [31:0] mem_game [0:DEPTH-1];
+    reg [31:0] mem_sys  [0:DEPTH-1];
+    reg [31:0] mem_seq  [0:DEPTH-1];
 
     reg [ADDR_W:0] wr_ptr, rd_ptr;  // 多一位便于判断满/空
 

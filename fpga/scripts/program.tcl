@@ -5,8 +5,8 @@
 set proj_dir [file normalize [file dirname [info script]]/..]
 set bit_file $proj_dir/vivado/raspbeat.runs/impl_1/top.bit
 
-open_hw_manager
-connect_hw_server -allow_non_jtag
+open_hw
+connect_hw_server
 open_hw_target
 current_hw_device [lindex [get_hw_devices] 0]
 refresh_hw_device -update_hw_probes false [lindex [get_hw_devices] 0]

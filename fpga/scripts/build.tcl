@@ -4,9 +4,11 @@
 
 set proj_dir [file normalize [file dirname [info script]]/..]
 if {![file exists $proj_dir/vivado/raspbeat.xpr]} {
+    # create_project 会新建并打开工程，无需再 open_project
     source $proj_dir/scripts/create_project.tcl
+} else {
+    open_project $proj_dir/vivado/raspbeat.xpr
 }
-open_project $proj_dir/vivado/raspbeat.xpr
 
 reset_run synth_1
 launch_runs synth_1 -jobs 4
