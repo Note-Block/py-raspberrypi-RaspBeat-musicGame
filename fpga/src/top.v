@@ -8,7 +8,8 @@ module top(
     input  wire        spi_mosi,   // JC2
     output wire        spi_miso,   // JC3
     input  wire        spi_cs,     // JC4
-    output wire [7:0]  buzzers     // JA1/2/3/4/7/8/9/10 -> Voice1~8
+    output wire [7:0]  buzzers,    // JA1/2/3/4/7/8/9/10 -> Voice1~8
+    output wire [4:0]  leds        // LED15~LED11 -> K1~K5 按下指示
 );
     wire clk;
     // 上电复位：配置后约 10us（1024 个 clk100 周期）内 rst=1
@@ -48,6 +49,9 @@ module top(
     reg [7:0] parser_diag;
     wire [4:0] key_sync, key_stable;
     wire [4:0] key_down, key_up;
+
+    // LED 按键指示：K1~K5 按下（消抖后高电平）时对应 LED15~LED11 点亮
+    assign leds = key_stable;
 
     spi_slave u_spi(.clk(clk), .rst(rst), .sclk(spi_sclk), .mosi(spi_mosi), .cs(spi_cs),
                     .miso(spi_miso), .rx_push(rx_push), .rx_byte(rx_byte),

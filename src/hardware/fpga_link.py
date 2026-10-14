@@ -237,8 +237,14 @@ class SpiFpgaLink(FpgaLink):
     # ---- FpgaLink 接口 ----
 
     def ping(self) -> bool:
-        self._send_packet(PING)
-        return self._wait_response(PONG) is not None
+        # 上电/固化重启后首次通信可能有瞬态（cs 同步器建立、SPI 时钟稳定等），
+        # 失败时短暂等待后重试，最多 3 次。
+        for _ in range(3):
+            self._send_packet(PING)
+            if self._wait_response(PONG) is not None:
+                return True
+            time.sleep(0.02)
+        return False
 
     def sync_time(self) -> int:
         """返回 FPGA System Time（tick）。"""

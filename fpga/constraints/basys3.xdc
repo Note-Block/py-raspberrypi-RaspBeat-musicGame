@@ -29,6 +29,13 @@ set_property -dict {PACKAGE_PIN B15 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_
 set_property -dict {PACKAGE_PIN B16 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_ports {keys_in[3]}]
 set_property -dict {PACKAGE_PIN A15 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_ports {keys_in[4]}]
 
+## LED15~LED11：K1~K5 按下指示（高电平点亮）
+set_property -dict {PACKAGE_PIN L1 IOSTANDARD LVCMOS33} [get_ports {leds[0]}]
+set_property -dict {PACKAGE_PIN P1 IOSTANDARD LVCMOS33} [get_ports {leds[1]}]
+set_property -dict {PACKAGE_PIN N3 IOSTANDARD LVCMOS33} [get_ports {leds[2]}]
+set_property -dict {PACKAGE_PIN P3 IOSTANDARD LVCMOS33} [get_ports {leds[3]}]
+set_property -dict {PACKAGE_PIN U3 IOSTANDARD LVCMOS33} [get_ports {leds[4]}]
+
 ## JC：Pi <-> FPGA SPI（Mode 0，输入加上拉/下拉防止悬空）
 set_property -dict {PACKAGE_PIN K17 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_ports spi_sclk]
 set_property -dict {PACKAGE_PIN M18 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_ports spi_mosi]

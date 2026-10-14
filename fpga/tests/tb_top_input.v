@@ -83,19 +83,22 @@ module tb_top_input;
         // 等待复位释放（top 内部 rst_cnt 1024 周期 = 10240ns）
         #20000;
 
-        $display("=== 按下 K1 ===");
-        keys_in = 5'b00001;
-        #6000000;  // 6ms > 5ms debounce
-        keys_in = 5'b00000;
-        $display("=== 松开 K1 ===");
-
-        #6000000;  // 等待松开 debounce + edge + builder 生成 UP 事件
+        $display("=== 依次按 K1~K5 ===");
+        begin : key_loop
+            integer kk;
+            for (kk = 0; kk < 5; kk = kk + 1) begin
+                keys_in = (5'b00001 << kk);
+                #6000000;  // 6ms 按下
+                keys_in = 5'b00000;
+                #6000000;  // 6ms 松开（debounce + builder）
+            end
+        end
 
         $display("tx_fifo wr_ptr=%0d rd_ptr=%0d empty=%b", u_top.u_txf.wr_ptr, u_top.u_txf.rd_ptr, u_top.u_txf.empty);
         $display("ififo wr_ptr=%0d rd_ptr=%0d empty=%b", u_top.u_ievf.wr_ptr, u_top.u_ievf.rd_ptr, u_top.u_ievf.empty);
 
-        // 期望：2 个 INPUT_EVENT 包（DOWN + UP），每个 28 字节 = 56 字节
-        dump_txf(56);
+        // 期望：5 键 × 2 事件（DOWN+UP）× 28 字节 = 280 字节
+        dump_txf(280);
 
         $finish;
     end
