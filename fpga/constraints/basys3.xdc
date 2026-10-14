@@ -7,6 +7,11 @@ set_property CONFIG_VOLTAGE 3.3 [current_design]
 set_property -dict {PACKAGE_PIN W5 IOSTANDARD LVCMOS33} [get_ports clk100]
 create_clock -period 10.000 -name clk100 [get_ports clk100]
 
+## 位流配置（Basys 3 QSPI Flash 固化，SPI x4）
+set_property BITSTREAM.CONFIG.SPI_BUSWIDTH 4 [current_design]
+set_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]
+set_property BITSTREAM.CONFIG.UNUSEDPIN Pullnone [current_design]
+
 ## JA：8 个蜂鸣器输出（Voice1~8）
 set_property -dict {PACKAGE_PIN J1 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[0]}]
 set_property -dict {PACKAGE_PIN L2 IOSTANDARD LVCMOS33 DRIVE 4 SLEW SLOW} [get_ports {buzzers[1]}]
