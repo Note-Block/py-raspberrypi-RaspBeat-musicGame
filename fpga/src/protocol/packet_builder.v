@@ -19,7 +19,9 @@ module packet_builder(
     // tx fifo
     output reg         tx_push,
     output reg  [7:0]  tx_byte,
-    input  wire        tx_full
+    input  wire        tx_full,
+    // 忙指示：state != S_IDLE（供顶层仲裁响应触发，避免脉冲丢失）
+    output wire        busy
 );
     localparam MAGIC0 = 8'h52;
     localparam MAGIC1 = 8'h50;
@@ -62,6 +64,8 @@ module packet_builder(
     reg [1:0] seq_i;
     reg [7:0] next_byte;
     reg       next_valid;
+
+    assign busy = (state != S_IDLE);
 
     always @(*) begin
         next_byte = 8'h00;

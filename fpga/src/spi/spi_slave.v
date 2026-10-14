@@ -26,9 +26,17 @@ module spi_slave(
     reg mosi_s1, mosi_s2;
     reg cs_s1,   cs_s2;
     always @(posedge clk) begin
-        sclk_s1 <= sclk; sclk_s2 <= sclk_s1;
-        mosi_s1 <= mosi; mosi_s2 <= mosi_s1;
-        cs_s1   <= cs;   cs_s2   <= cs_s1;
+        if (rst) begin
+            // CS 空闲高（PULLUP），同步器复位值必须与之匹配，
+            // 否则上电后第一次 CS 下降沿不会触发 cs_fall。
+            sclk_s1 <= 1'b0; sclk_s2 <= 1'b0;
+            mosi_s1 <= 1'b0; mosi_s2 <= 1'b0;
+            cs_s1   <= 1'b1; cs_s2   <= 1'b1;
+        end else begin
+            sclk_s1 <= sclk; sclk_s2 <= sclk_s1;
+            mosi_s1 <= mosi; mosi_s2 <= mosi_s1;
+            cs_s1   <= cs;   cs_s2   <= cs_s1;
+        end
     end
     wire sclk_rise = sclk_s1 & ~sclk_s2;
     wire sclk_fall = ~sclk_s1 & sclk_s2;

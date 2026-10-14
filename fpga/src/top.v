@@ -44,6 +44,11 @@ module top(
     wire tx_empty;
     wire [7:0] tx_dout;
 
+    // parser 状态诊断字节：tx_fifo 空时 spi_slave 输出此字节
+    reg [7:0] parser_diag;
+    wire [4:0] key_sync, key_stable;
+    wire [4:0] key_down, key_up;
+
     spi_slave u_spi(.clk(clk), .rst(rst), .sclk(spi_sclk), .mosi(spi_mosi), .cs(spi_cs),
                     .miso(spi_miso), .rx_push(rx_push), .rx_byte(rx_byte),
                     .tx_pop(tx_pop), .tx_empty(tx_empty), .tx_byte(tx_dout),
@@ -78,15 +83,12 @@ module top(
                            .payload_byte(payload_byte), .error_code(parser_error),
                            .error_valid(parser_error_valid));
 
-    // parser 状态诊断字节：tx_fifo 空时 spi_slave 输出此字节
-    // 0xAA = 空闲；0x50 = 解析成功；0xE0|code = 解析失败
-    reg [7:0] parser_diag;
+    // parser 诊断字节：idle=0xAA，收到有效包=0x50，错误=0xE0|code
     always @(posedge clk) begin
-        if (rst) parser_diag <= 8'hAA;
-        else begin
-            if (parser_error_valid) parser_diag <= 8'hE0 | parser_error;
-            else if (pkt_valid)     parser_diag <= 8'h50;
-        end
+        if (rst) parser_diag <= 8'hAA;               // idle
+        else if (parser_error_valid) parser_diag <= 8'hE0 | parser_error;  // 错误
+        else if (pkt_valid) parser_diag <= 8'h50;    // 收到有效包
+        else parser_diag <= 8'hAA;                   // idle
     end
 
     // AUDIO_NOTE payload 捕获（10 字节）
@@ -107,8 +109,6 @@ module top(
     end
 
     // ---- 输入采集 ----
-    wire [4:0] key_sync, key_stable;
-    wire [4:0] key_down, key_up;
     genvar ki;
     generate
         for (ki = 0; ki < 5; ki = ki + 1) begin : gen_key
@@ -184,6 +184,7 @@ module top(
     reg [31:0] b_ev_game, b_ev_sys;
     reg [31:0] b_status_game, b_status_sys;
     reg cs_s1, cs_high;
+    wire builder_busy;
 
     // CS 高电平同步（用于延迟响应生成，避免在命令传输末尾被提前消费）
     always @(posedge clk) begin
@@ -202,7 +203,9 @@ module top(
             b_pong_pending <= 0; b_time_status_pending <= 0; resp_delay <= 0;
         end else begin
             game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0;
-            b_pong <= 0; b_input_event <= 0; b_time_status <= 0;
+            b_pong <= 0; b_time_status <= 0;
+            // 注意：b_input_event 采用 pending 语义（在下方由 builder 忙时清除），
+            // 不在每周期开头清零，避免 builder 忙碌期间丢失输入事件脉冲。
 
             if (pkt_valid) begin
                 case (pkt_type)
@@ -219,10 +222,11 @@ module top(
                 endcase
             end
 
-            // CS 拉高后延迟 2048 周期再触发响应，确保 SCLK 完全停止（避免响应被提前 pop）
+            // CS 拉高后延迟 2048 周期再触发响应，确保 SCLK 完全停止（避免响应被提前 pop）。
+            // 仅当 builder 空闲时才生成 PONG/TIME_STATUS，否则保持 pending 等待。
             if (b_pong_pending || b_time_status_pending) begin
                 if (cs_high) begin
-                    if (resp_delay == 11'd2047) begin
+                    if (resp_delay == 11'd2047 && !builder_busy) begin
                         if (b_pong_pending) begin
                             b_pong <= 1;
                             b_pong_pending <= 0;
@@ -232,7 +236,7 @@ module top(
                             b_time_status_pending <= 0;
                         end
                         resp_delay <= 0;
-                    end else begin
+                    end else if (resp_delay != 11'd2047) begin
                         resp_delay <= resp_delay + 1'b1;
                     end
                 end else begin
@@ -241,8 +245,12 @@ module top(
             end else begin
                 resp_delay <= 0;
             end
-            // 输入事件 -> builder（builder 空闲时）
-            if (!ififo_empty && !b_input_event && !b_pong && !b_time_status) begin
+
+            // 输入事件 -> builder。
+            // 仅当无 PONG/TIME_STATUS 待处理、且 builder 空闲时触发；
+            // b_input_event 保持 1 直到 builder 进入忙态（下方清除），防止脉冲丢失。
+            if (!b_input_event && !builder_busy && !ififo_empty &&
+                !b_pong && !b_time_status && !b_pong_pending && !b_time_status_pending) begin
                 ififo_pop <= 1;
                 b_input_event <= 1;
                 b_ev_key <= o_key; b_ev_type <= o_type;
@@ -251,17 +259,22 @@ module top(
             end else begin
                 ififo_pop <= 0;
             end
+
+            // builder 已捕捉 input_event（从 IDLE 进入忙态），清除 pending
+            if (b_input_event && builder_busy) begin
+                b_input_event <= 0;
+            end
         end
     end
 
-    wire builder_busy;
     packet_builder u_builder(.clk(clk), .rst(rst),
         .send_pong(b_pong), .send_input_event(b_input_event),
         .ev_key(b_ev_key), .ev_type(b_ev_type), .ev_game_tick(b_ev_game),
         .ev_system_tick(b_ev_sys), .ev_seq(b_ev_seq),
         .send_time_status(b_time_status), .status_game_tick(b_status_game),
         .status_system_tick(b_status_sys), .pkt_sequence(out_seq),
-        .tx_push(tx_push), .tx_byte(tx_byte), .tx_full(tx_full));
+        .tx_push(tx_push), .tx_byte(tx_byte), .tx_full(tx_full),
+        .busy(builder_busy));
 
     // AUDIO_NOTE 入队
     assign af_push = audio_note_ready;

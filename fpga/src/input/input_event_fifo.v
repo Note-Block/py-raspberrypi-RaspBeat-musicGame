@@ -14,11 +14,11 @@ module input_event_fifo #(
     input  wire [31:0] system_tick,
     input  wire [31:0] sequence,
     input  wire        pop,
-    output reg  [2:0]  o_key_id,
-    output reg  [1:0]  o_type,
-    output reg  [31:0] o_game_tick,
-    output reg  [31:0] o_system_tick,
-    output reg  [31:0] o_sequence,
+    output wire [2:0]  o_key_id,      // first-word fall-through：组合读队首
+    output wire [1:0]  o_type,
+    output wire [31:0] o_game_tick,
+    output wire [31:0] o_system_tick,
+    output wire [31:0] o_sequence,
     output wire        empty,
     output wire        full,
     output reg         overflow
@@ -37,6 +37,13 @@ module input_event_fifo #(
 
     assign full  = fifo_full;
     assign empty = fifo_empty;
+
+    // first-word fall-through：组合读队首（pop 生效前 o_* 即为当前队首事件）
+    assign o_key_id      = mem_key [rd_ptr[ADDR_W-1:0]];
+    assign o_type        = mem_type[rd_ptr[ADDR_W-1:0]];
+    assign o_game_tick   = mem_game[rd_ptr[ADDR_W-1:0]];
+    assign o_system_tick = mem_sys [rd_ptr[ADDR_W-1:0]];
+    assign o_sequence    = mem_seq [rd_ptr[ADDR_W-1:0]];
 
     always @(posedge clk) begin
         if (rst) begin
@@ -60,13 +67,4 @@ module input_event_fifo #(
         end
     end
 
-    always @(posedge clk) begin
-        if (pop && !fifo_empty) begin
-            o_key_id     <= mem_key [rd_ptr[ADDR_W-1:0]];
-            o_type       <= mem_type[rd_ptr[ADDR_W-1:0]];
-            o_game_tick  <= mem_game[rd_ptr[ADDR_W-1:0]];
-            o_system_tick<= mem_sys [rd_ptr[ADDR_W-1:0]];
-            o_sequence   <= mem_seq [rd_ptr[ADDR_W-1:0]];
-        end
-    end
 endmodule

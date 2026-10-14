@@ -278,10 +278,19 @@ class SpiFpgaLink(FpgaLink):
         self._send_packet(AUDIO_CLEAR)
 
     def poll(self):
-        """读输入事件 + 时间状态。"""
+        """读输入事件 + 时间状态。
+
+        SPI 全双工 quirk：FPGA 每 N 字节事务 pop N+1 字节（多 pop 1 字节未读），
+        因此必须先 drain 读出已生成的输入事件（单次大事务，包完整），
+        再发 TIME_REQ 请求时间状态——否则 TIME_REQ 的 13 字节事务会截断
+        INPUT_EVENT 包中间，导致丢字节、包损坏。
+        """
+        # 1) 先读已生成的输入事件（单次大事务，保证每个包完整）
+        packets = self._drain(64)
+        # 2) 请求时间状态
         self._send_packet(TIME_REQ)
         time.sleep(0.0001)  # 等待响应生成（约 20us）
-        packets = self._drain(32)
+        packets += self._drain(32)
         events = []
         game_tick = 0
         system_tick = 0
