@@ -8,7 +8,7 @@ module packet_builder(
     input  wire        send_pong,
     input  wire        send_input_event,
     input  wire [2:0]  ev_key,
-    input  wire        ev_type,      // 0=UP 1=DOWN
+    input  wire [1:0]  ev_type,      // 1=DOWN 2=UP
     input  wire [31:0] ev_game_tick,
     input  wire [31:0] ev_system_tick,
     input  wire [31:0] ev_seq,
@@ -34,7 +34,7 @@ module packet_builder(
     reg [7:0]  idx;        // 字节索引
     reg [31:0] pl_seq;
     reg [2:0]  pl_key;
-    reg        pl_type;
+    reg [1:0]  pl_type;
     reg [31:0] pl_game, pl_sys, pl_evseq;
 
     reg        crc_init, crc_valid;
@@ -80,7 +80,7 @@ module packet_builder(
                 // INPUT_EVENT payload: key(1) type(1) game(4 LE) sys(4 LE) seq(4 LE) = 14 bytes
                 case (idx)
                     0: next_byte = {5'b0, pl_key};
-                    1: next_byte = {7'b0, pl_type};
+                    1: next_byte = {6'b0, pl_type};
                     2: next_byte = pl_game[7:0];
                     3: next_byte = pl_game[15:8];
                     4: next_byte = pl_game[23:16];

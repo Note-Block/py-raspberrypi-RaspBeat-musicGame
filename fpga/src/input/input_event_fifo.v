@@ -1,5 +1,5 @@
 // input_event_fifo: 输入事件 FIFO。
-// 事件：key_id(3), type(1), game_tick(32), system_tick(32), sequence(32)。
+// 事件：key_id(3, K1=1..K5=5), type(2, DOWN=1/UP=2), game_tick(32), system_tick(32), sequence(32)。
 // 满时置 overflow，不静默覆盖旧输入。
 `timescale 1ns / 1ps
 module input_event_fifo #(
@@ -9,13 +9,13 @@ module input_event_fifo #(
     input  wire        rst,
     input  wire        push,
     input  wire [2:0]  key_id,
-    input  wire        ev_type,      // 0=UP 1=DOWN
+    input  wire [1:0]  ev_type,      // 1=DOWN 2=UP
     input  wire [31:0] game_tick,
     input  wire [31:0] system_tick,
     input  wire [31:0] sequence,
     input  wire        pop,
     output reg  [2:0]  o_key_id,
-    output reg         o_type,
+    output reg  [1:0]  o_type,
     output reg  [31:0] o_game_tick,
     output reg  [31:0] o_system_tick,
     output reg  [31:0] o_sequence,
@@ -25,7 +25,7 @@ module input_event_fifo #(
 );
     localparam ADDR_W = $clog2(DEPTH);
     reg [2:0]  mem_key [0:DEPTH-1];
-    reg        mem_type [0:DEPTH-1];
+    reg [1:0]  mem_type [0:DEPTH-1];
     reg [31:0] mem_game [0:DEPTH-1];
     reg [31:0] mem_sys  [0:DEPTH-1];
     reg [31:0] mem_seq  [0:DEPTH-1];

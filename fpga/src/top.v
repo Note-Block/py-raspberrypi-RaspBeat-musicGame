@@ -122,8 +122,8 @@ module top(
     reg  [31:0] input_seq;
     reg         ififo_push;
     reg  [2:0]  ififo_key;
-    reg         ififo_type;
-    wire [2:0]  o_key; wire o_type;
+    reg  [1:0]  ififo_type;
+    wire [2:0]  o_key; wire [1:0] o_type;
     wire [31:0] o_game, o_sys, o_seq;
     wire ififo_empty, ififo_full, ififo_overflow;
     reg         ififo_pop;
@@ -144,8 +144,8 @@ module top(
             for (k = 0; k < 5; k = k + 1) begin
                 if (key_down[k] || key_up[k]) begin
                     ififo_push <= 1'b1;
-                    ififo_key  <= k[2:0];
-                    ififo_type <= key_down[k];
+                    ififo_key  <= k[2:0] + 3'd1;                 // K1=1..K5=5
+                    ififo_type <= key_down[k] ? 2'd1 : 2'd2;    // DOWN=1 UP=2
                     input_seq  <= input_seq + 1'b1;
                 end
             end
@@ -180,7 +180,7 @@ module top(
     reg b_pong, b_input_event, b_time_status;
     reg b_pong_pending, b_time_status_pending;
     reg [10:0] resp_delay;
-    reg [31:0] b_ev_seq; reg [2:0] b_ev_key; reg b_ev_type;
+    reg [31:0] b_ev_seq; reg [2:0] b_ev_key; reg [1:0] b_ev_type;
     reg [31:0] b_ev_game, b_ev_sys;
     reg [31:0] b_status_game, b_status_sys;
     reg cs_s1, cs_high;
