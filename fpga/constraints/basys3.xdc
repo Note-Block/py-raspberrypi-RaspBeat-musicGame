@@ -29,8 +29,8 @@ set_property -dict {PACKAGE_PIN B15 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_
 set_property -dict {PACKAGE_PIN B16 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_ports {keys_in[3]}]
 set_property -dict {PACKAGE_PIN A15 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_ports {keys_in[4]}]
 
-## JC：Pi <-> FPGA SPI（Mode 0）
-set_property -dict {PACKAGE_PIN K17 IOSTANDARD LVCMOS33} [get_ports spi_sclk]
-set_property -dict {PACKAGE_PIN M18 IOSTANDARD LVCMOS33} [get_ports spi_mosi]
+## JC：Pi <-> FPGA SPI（Mode 0，输入加上拉/下拉防止悬空）
+set_property -dict {PACKAGE_PIN K17 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_ports spi_sclk]
+set_property -dict {PACKAGE_PIN M18 IOSTANDARD LVCMOS33 PULLTYPE PULLDOWN} [get_ports spi_mosi]
 set_property -dict {PACKAGE_PIN N17 IOSTANDARD LVCMOS33} [get_ports spi_miso]
-set_property -dict {PACKAGE_PIN P18 IOSTANDARD LVCMOS33} [get_ports spi_cs]
+set_property -dict {PACKAGE_PIN P18 IOSTANDARD LVCMOS33 PULLTYPE PULLUP} [get_ports spi_cs]

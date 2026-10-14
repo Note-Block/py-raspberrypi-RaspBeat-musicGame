@@ -17,7 +17,8 @@ class _Hardware:
     """硬件参数。"""
     # I2C 屏幕
     DISPLAY_I2C_BUS = 1
-    DISPLAY_I2C_ADDRESS = None          # None -> 启动自检探测；探测到多个候选则报错
+    DISPLAY_I2C_ADDRESS = 0x3C          # 实测 i2cdetect -y 1 探测到 0x3C
+    DISPLAY_CONTROLLER = "SSD1306"      # 控制器型号：SSD1306 / SH1106
     DISPLAY_I2C_CLOCK_HZ = 400000
     # SPI（Pi 主 / FPGA 从）
     SPI_BUS = 0

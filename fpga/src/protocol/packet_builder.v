@@ -54,8 +54,10 @@ module packet_builder(
     localparam S_LEN1 = 7;
     localparam S_SEQ = 8;   // 4 bytes
     localparam S_PAYLOAD = 9;
-    localparam S_CRC0 = 10;
-    localparam S_CRC1 = 11;
+    localparam S_CRC0 = 10;  // 等待 crc_out 更新（1 周期）
+    localparam S_CRC1 = 11;  // 输出 CRC 低字节
+    localparam S_CRC2 = 12;  // 输出 CRC 高字节
+    localparam S_PAD = 13;   // 前置填充字节（补偿 SPI 从机 1 字节偏移）
 
     reg [1:0] seq_i;
     reg [7:0] next_byte;
@@ -65,6 +67,7 @@ module packet_builder(
         next_byte = 8'h00;
         next_valid = 1'b0;
         case (state)
+            S_PAD:    begin next_byte = 8'h00; next_valid = 1'b1; end  // 填充字节
             S_MAGIC0: begin next_byte = MAGIC0; next_valid = 1'b1; end
             S_MAGIC1: begin next_byte = MAGIC1; next_valid = 1'b1; end
             S_VER:    begin next_byte = VERSION; next_valid = 1'b1; end
@@ -109,8 +112,9 @@ module packet_builder(
                     next_byte = 8'h00;
                 next_valid = 1'b1;
             end
-            S_CRC0: begin next_byte = crc_out[7:0]; next_valid = 1'b1; end
-            S_CRC1: begin next_byte = crc_out[15:8]; next_valid = 1'b1; end
+            S_CRC0: begin next_byte = 8'h00; next_valid = 1'b0; end  // 等待 crc_out 更新
+            S_CRC1: begin next_byte = crc_out[7:0]; next_valid = 1'b1; end
+            S_CRC2: begin next_byte = crc_out[15:8]; next_valid = 1'b1; end
             default: next_valid = 1'b0;
         endcase
     end
@@ -136,24 +140,27 @@ module packet_builder(
                         cur_type <= TYPE_INPUT_EVENT; cur_len <= 8'd14;
                         idx <= 0; seq_i <= 0;
                         crc_init <= 1'b1;
-                        state <= S_MAGIC0;
+                        state <= S_PAD;
                     end else if (send_pong) begin
                         cur_type <= TYPE_PONG; cur_len <= 8'd0;
                         pl_seq <= pkt_sequence;
                         seq_i <= 0;
                         crc_init <= 1'b1;
-                        state <= S_MAGIC0;
+                        state <= S_PAD;
                     end else if (send_time_status) begin
                         cur_type <= TYPE_TIME_STATUS; cur_len <= 8'd8;
                         pl_game <= status_game_tick; pl_sys <= status_system_tick;
                         pl_seq <= pkt_sequence;
                         idx <= 0; seq_i <= 0;
                         crc_init <= 1'b1;
-                        state <= S_MAGIC0;
+                        state <= S_PAD;
                     end
                 end
                 default: begin
-                    if (next_valid && !tx_full) begin
+                    if (state == S_CRC0) begin
+                        // 等待 crc_out 更新（1 周期），不输出
+                        state <= S_CRC1;
+                    end else if (next_valid && !tx_full) begin
                         tx_byte <= next_byte;
                         tx_push <= 1'b1;
                         // CRC 覆盖 VERSION..PAYLOAD（MAGIC 不纳入）
@@ -164,6 +171,7 @@ module packet_builder(
                         end
                         // 状态推进
                         case (state)
+                            S_PAD:    state <= S_MAGIC0;
                             S_MAGIC0: state <= S_MAGIC1;
                             S_MAGIC1: state <= S_VER;
                             S_VER:    state <= S_TYPE;
@@ -182,8 +190,8 @@ module packet_builder(
                                 if (idx == cur_len - 1) state <= S_CRC0;
                                 else idx <= idx + 1'b1;
                             end
-                            S_CRC0: state <= S_CRC1;
-                            S_CRC1: state <= S_IDLE;
+                            S_CRC1: state <= S_CRC2;
+                            S_CRC2: state <= S_IDLE;
                             default: state <= S_IDLE;
                         endcase
                     end

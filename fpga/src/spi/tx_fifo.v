@@ -1,18 +1,18 @@
-// tx_fifo: 8-bit 同步 FIFO（SPI 发字节缓冲）。
+// tx_fifo: 8-bit 同步 FIFO（SPI 发字节缓冲）。first-word fall-through：dout 组合读队首。
 `timescale 1ns / 1ps
 module tx_fifo #(
-    parameter DEPTH = 256
+    parameter DEPTH = 256,
+    parameter ADDR_W = $clog2(DEPTH)
 )(
     input  wire        clk,
     input  wire        rst,
     input  wire        push,
     input  wire [7:0]  din,
     input  wire        pop,
-    output reg  [7:0]  dout,
+    output wire [7:0]  dout,
     output wire        empty,
     output wire        full
 );
-    localparam ADDR_W = $clog2(DEPTH);
     reg [7:0] mem [0:DEPTH-1];
     reg [ADDR_W:0] wr_ptr, rd_ptr;
 
@@ -20,6 +20,9 @@ module tx_fifo #(
     wire w_empty = (wr_ptr == rd_ptr);
     assign full  = w_full;
     assign empty = w_empty;
+
+    // first-word fall-through：dout 始终是队首
+    assign dout = mem[rd_ptr[ADDR_W-1:0]];
 
     always @(posedge clk) begin
         if (rst) begin
@@ -33,8 +36,5 @@ module tx_fifo #(
                 rd_ptr <= rd_ptr + 1'b1;
             end
         end
-    end
-    always @(posedge clk) begin
-        if (pop && !w_empty) dout <= mem[rd_ptr[ADDR_W-1:0]];
     end
 endmodule

@@ -73,7 +73,7 @@ class Packet:
 
 
 def decode_packet(data: bytes) -> Packet:
-    if len(data) < HEADER_SIZE + 2:
+    if len(data) < HEADER_SIZE:
         raise ProtocolError("packet too short")
     if data[0:2] != MAGIC:
         raise ProtocolError("bad magic")

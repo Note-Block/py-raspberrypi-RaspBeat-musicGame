@@ -69,6 +69,7 @@ module packet_parser(
                     end
                     S_MAGIC1: begin
                         if (rx_byte == MAGIC1) begin
+                            crc_init <= 1'b1;  // 复位 CRC，准备对 VERSION.. 计算
                             state <= S_VER;
                         end else begin
                             state <= S_IDLE;
@@ -77,8 +78,7 @@ module packet_parser(
                     end
                     S_VER: begin
                         if (rx_byte == VERSION) begin
-                            crc_init <= 1'b1;  // 复位 CRC，随后对 VERSION.. 计算
-                            crc_valid <= 1'b1;
+                            crc_valid <= 1'b1;  // VERSION 字节参与 CRC
                             crc_byte <= rx_byte;
                             state <= S_TYPE;
                         end else begin
@@ -138,7 +138,8 @@ module packet_parser(
                     end
                     S_CRC1: begin
                         rx_crc[15:8] <= rx_byte;
-                        if (rx_crc == crc_out) begin
+                        // 完整 16 位 CRC = {高字节(当前 rx_byte), 低字节(S_CRC0 已存)}
+                        if ({rx_byte, rx_crc[7:0]} == crc_out) begin
                             pkt_type <= hdr_type;
                             pkt_flags <= hdr_flags;
                             pkt_sequence <= hdr_seq;

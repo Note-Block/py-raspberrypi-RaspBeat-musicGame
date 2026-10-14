@@ -1,7 +1,8 @@
-// spi_slave: SPI Mode 0 从机（CPOL=0, CPHA=0），字节级。
-// - 上升沿采样 MOSI，8 bit 后 push 到 rx_fifo。
-// - 下降沿驱动 MISO，字节从 tx_fifo 取出；tx 空则输出 0。
-// - CS 拉高表示事务结束。
+// spi_slave: SPI Mode 0 从机（CPOL=0, CPHA=0），字节级多字节收发。
+// - SCLK 上升沿采样 MOSI，8 bit 后 push 到 rx_fifo（独立 rx_bit_cnt）。
+// - CS 下降沿立即把第一个 bit(MSB) 放到 MISO；此后每个 SCLK 下降沿输出下一个 bit。
+//   第 8 个 SCLK 下降沿输出下一字节的 MSB（tx_bit_cnt 0~7 对应 CS 后的 8 个下降沿）。
+// - CS 拉高结束事务。
 `timescale 1ns / 1ps
 module spi_slave(
     input  wire        clk,
@@ -16,73 +17,92 @@ module spi_slave(
     // tx fifo（MISO 发字节）
     output reg         tx_pop,
     input  wire        tx_empty,
-    input  wire [7:0]  tx_byte
+    input  wire [7:0]  tx_byte,
+    // 诊断字节：tx_fifo 空时输出（用于调试 parser 状态）
+    input  wire [7:0]  diag_byte
 );
-    // 同步
-    reg sclk_q1, sclk_q2;
-    reg mosi_q1, mosi_q2;
-    reg cs_q1,   cs_q2;
+    // 两级同步
+    reg sclk_s1, sclk_s2;
+    reg mosi_s1, mosi_s2;
+    reg cs_s1,   cs_s2;
     always @(posedge clk) begin
-        sclk_q1 <= sclk; sclk_q2 <= sclk_q1;
-        mosi_q1 <= mosi; mosi_q2 <= mosi_q1;
-        cs_q1   <= cs;   cs_q2   <= cs_q1;
+        sclk_s1 <= sclk; sclk_s2 <= sclk_s1;
+        mosi_s1 <= mosi; mosi_s2 <= mosi_s1;
+        cs_s1   <= cs;   cs_s2   <= cs_s1;
     end
-    wire sclk_rise = sclk_q1 && !sclk_q2;
-    wire sclk_fall = !sclk_q1 && sclk_q2;
-    wire cs_rise   = cs_q1 && !cs_q2;
+    wire sclk_rise = sclk_s1 & ~sclk_s2;
+    wire sclk_fall = ~sclk_s1 & sclk_s2;
+    wire cs_fall   = ~cs_s1 & cs_s2;
+    wire cs_rise   = cs_s1 & ~cs_s2;
 
-    reg [2:0] bit_cnt;
+    // RX
+    reg [2:0] rx_bit_cnt;
     reg [7:0] rx_shift;
+    // TX：tx_shift 保存"剩余 bits 左对齐"（bit7 是下一个要输出的 bit）
+    reg [2:0] tx_bit_cnt;
     reg [7:0] tx_shift;
-    reg       tx_busy;
 
     always @(posedge clk) begin
         if (rst) begin
-            bit_cnt <= 0;
-            rx_shift <= 0;
-            tx_shift <= 0;
-            tx_busy  <= 1'b0;
+            rx_bit_cnt <= 0; rx_shift <= 0;
+            tx_bit_cnt <= 0; tx_shift <= 0;
             rx_push  <= 1'b0;
-            rx_byte  <= 0;
             tx_pop   <= 1'b0;
             miso     <= 1'b0;
         end else begin
             rx_push <= 1'b0;
             tx_pop  <= 1'b0;
 
-            if (cs_rise) begin
-                // 事务结束，丢弃半字节；tx 状态复位
-                bit_cnt <= 0;
-                tx_busy <= 1'b0;
+            // 事务开始：CS 下降沿立即输出第一个字节的 MSB
+            if (cs_fall) begin
+                rx_bit_cnt <= 0; rx_shift <= 0;
+                tx_bit_cnt <= 0;
+                if (!tx_empty) begin
+                    tx_shift <= {tx_byte[6:0], 1'b0};  // 预左移：bit6..0 移到 bit7..1
+                    miso     <= tx_byte[7];            // 立即输出 MSB
+                    tx_pop   <= 1'b1;
+                end else begin
+                    tx_shift <= {diag_byte[6:0], 1'b0}; // 诊断字节 << 1
+                    miso     <= diag_byte[7];           // 诊断字节 MSB
+                end
             end
 
-            if (!cs_q1) begin
-                // 下降沿驱动 MISO；字节开始时从 tx_fifo 预取
-                if (sclk_fall) begin
-                    if (!tx_busy) begin
-                        if (!tx_empty) begin
-                            tx_shift <= tx_byte;
-                            tx_pop <= 1'b1;
-                            tx_busy <= 1'b1;
-                        end else begin
-                            tx_shift <= 8'h00;
-                            tx_busy <= 1'b1;
-                        end
-                    end else begin
-                        tx_shift <= {tx_shift[6:0], 1'b0};
-                    end
-                    miso <= tx_shift[7];
-                end
+            // 事务结束
+            if (cs_rise) begin
+                rx_bit_cnt <= 0; rx_shift <= 0;
+                tx_bit_cnt <= 0; tx_shift <= 0;
+                miso <= 1'b0;
+            end
 
-                // 上升沿采样 MOSI
+            if (!cs_s1) begin
+                // RX：上升沿采样 MOSI
                 if (sclk_rise) begin
-                    rx_shift <= {rx_shift[6:0], mosi_q1};
-                    if (bit_cnt == 3'd7) begin
-                        rx_byte <= {rx_shift[6:0], mosi_q1};
-                        rx_push <= 1'b1;
-                        bit_cnt <= 0;
+                    rx_shift <= {rx_shift[6:0], mosi_s1};
+                    if (rx_bit_cnt == 3'd7) begin
+                        rx_byte  <= {rx_shift[6:0], mosi_s1};
+                        rx_push  <= 1'b1;
+                        rx_bit_cnt <= 0;
                     end else begin
-                        bit_cnt <= bit_cnt + 1'b1;
+                        rx_bit_cnt <= rx_bit_cnt + 1'b1;
+                    end
+                end
+                // TX：下降沿输出下一个 bit
+                if (sclk_fall) begin
+                    if (tx_bit_cnt == 3'd7) begin
+                        // 第 8 个下降沿：输出下一字节的 MSB
+                        if (!tx_empty) begin
+                            miso     <= tx_byte[7];
+                            tx_shift <= {tx_byte[6:0], 1'b0};
+                            tx_pop   <= 1'b1;
+                        end else begin
+                            miso     <= diag_byte[7];
+                            tx_shift <= {diag_byte[6:0], 1'b0};
+                        end
+                        tx_bit_cnt <= 0;
+                    end else begin
+                        miso <= tx_shift[7];
+                        tx_shift <= {tx_shift[6:0], 1'b0};
+                        tx_bit_cnt <= tx_bit_cnt + 1'b1;
                     end
                 end
             end else begin

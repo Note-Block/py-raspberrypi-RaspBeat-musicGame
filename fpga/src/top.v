@@ -11,7 +11,12 @@ module top(
     output wire [7:0]  buzzers     // JA1/2/3/4/7/8/9/10 -> Voice1~8
 );
     wire clk;
-    wire rst = 1'b0;   // 复位由外部按键/上电复位提供，可接入板级 reset
+    // 上电复位：配置后约 10us（1024 个 clk100 周期）内 rst=1
+    reg [9:0] rst_cnt = 10'd1023;
+    wire rst = (rst_cnt != 0);
+    always @(posedge clk100) begin
+        if (rst_cnt != 0) rst_cnt <= rst_cnt - 1'b1;
+    end
 
     clock_gen u_clk(.clk100(clk100), .rst(rst), .clk(clk));
 
@@ -41,7 +46,8 @@ module top(
 
     spi_slave u_spi(.clk(clk), .rst(rst), .sclk(spi_sclk), .mosi(spi_mosi), .cs(spi_cs),
                     .miso(spi_miso), .rx_push(rx_push), .rx_byte(rx_byte),
-                    .tx_pop(tx_pop), .tx_empty(tx_empty), .tx_byte(tx_dout));
+                    .tx_pop(tx_pop), .tx_empty(tx_empty), .tx_byte(tx_dout),
+                    .diag_byte(parser_diag));
 
     rx_fifo u_rxf(.clk(clk), .rst(rst), .push(rx_push), .din(rx_byte),
                   .pop(rx_pop), .dout(rx_dout), .empty(rx_empty), .full(rx_full));
@@ -71,6 +77,17 @@ module top(
                            .pkt_sequence(pkt_sequence), .payload_valid(payload_valid),
                            .payload_byte(payload_byte), .error_code(parser_error),
                            .error_valid(parser_error_valid));
+
+    // parser 状态诊断字节：tx_fifo 空时 spi_slave 输出此字节
+    // 0xAA = 空闲；0x50 = 解析成功；0xE0|code = 解析失败
+    reg [7:0] parser_diag;
+    always @(posedge clk) begin
+        if (rst) parser_diag <= 8'hAA;
+        else begin
+            if (parser_error_valid) parser_diag <= 8'hE0 | parser_error;
+            else if (pkt_valid)     parser_diag <= 8'h50;
+        end
+    end
 
     // AUDIO_NOTE payload 捕获（10 字节）
     reg [79:0] audio_buf;
@@ -161,31 +178,68 @@ module top(
     // ---- 命令执行 ----
     reg [31:0] out_seq;
     reg b_pong, b_input_event, b_time_status;
+    reg b_pong_pending, b_time_status_pending;
+    reg [10:0] resp_delay;
     reg [31:0] b_ev_seq; reg [2:0] b_ev_key; reg b_ev_type;
     reg [31:0] b_ev_game, b_ev_sys;
     reg [31:0] b_status_game, b_status_sys;
+    reg cs_s1, cs_high;
+
+    // CS 高电平同步（用于延迟响应生成，避免在命令传输末尾被提前消费）
+    always @(posedge clk) begin
+        if (rst) begin
+            cs_s1 <= 1'b1; cs_high <= 1'b1;
+        end else begin
+            cs_s1 <= spi_cs;
+            cs_high <= cs_s1;
+        end
+    end
 
     always @(posedge clk) begin
         if (rst) begin
             game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0;
             b_pong <= 0; b_input_event <= 0; b_time_status <= 0; out_seq <= 0;
+            b_pong_pending <= 0; b_time_status_pending <= 0; resp_delay <= 0;
         end else begin
             game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0;
             b_pong <= 0; b_input_event <= 0; b_time_status <= 0;
 
             if (pkt_valid) begin
                 case (pkt_type)
-                    8'h01: begin b_pong <= 1; end                          // PING
-                    8'h03: begin b_time_status <= 1; b_status_game <= game_tick; b_status_sys <= system_tick; end // SYNC_REQ
+                    8'h01: begin b_pong_pending <= 1; end                    // PING
+                    8'h03: begin b_time_status_pending <= 1; b_status_game <= game_tick; b_status_sys <= system_tick; end // SYNC_REQ
                     8'h05: begin game_start <= 0; game_stop <= 1; end      // RESET
                     8'h06: begin game_stop <= 1; end                       // PREPARE_GAME
                     8'h07: begin game_start <= 1; end                      // START_GAME
                     8'h08: begin game_pause <= 1; end                      // PAUSE_GAME
                     8'h09: begin game_resume <= 1; end                     // RESUME_GAME
                     8'h0A: begin game_stop <= 1; end                       // STOP_GAME
-                    8'h0F: begin b_time_status <= 1; b_status_game <= game_tick; b_status_sys <= system_tick; end // TIME_REQ
+                    8'h0F: begin b_time_status_pending <= 1; b_status_game <= game_tick; b_status_sys <= system_tick; end // TIME_REQ
                     default: ;
                 endcase
+            end
+
+            // CS 拉高后延迟 2048 周期再触发响应，确保 SCLK 完全停止（避免响应被提前 pop）
+            if (b_pong_pending || b_time_status_pending) begin
+                if (cs_high) begin
+                    if (resp_delay == 11'd2047) begin
+                        if (b_pong_pending) begin
+                            b_pong <= 1;
+                            b_pong_pending <= 0;
+                        end
+                        if (b_time_status_pending) begin
+                            b_time_status <= 1;
+                            b_time_status_pending <= 0;
+                        end
+                        resp_delay <= 0;
+                    end else begin
+                        resp_delay <= resp_delay + 1'b1;
+                    end
+                end else begin
+                    resp_delay <= 0;
+                end
+            end else begin
+                resp_delay <= 0;
             end
             // 输入事件 -> builder（builder 空闲时）
             if (!ififo_empty && !b_input_event && !b_pong && !b_time_status) begin

@@ -6,12 +6,20 @@
 """
 from __future__ import annotations
 
+import struct
+import time
 from abc import ABC, abstractmethod
 from typing import List, Optional
 
 from config import CONFIG
-from content.models import AudioEvent, InputEvent
+from content.models import AudioEvent, InputEvent, InputType, Key
 from .fpga_events import FpgaStatus
+from .fpga_protocol import (
+    AUDIO_CLEAR, AUDIO_NOTE, INPUT_EVENT, PAUSE_GAME, PING, PONG, PREPARE_GAME,
+    RESET, RESUME_GAME, START_GAME, STOP_GAME, SYNC_REQ, TIME_REQ, TIME_STATUS,
+    ProtocolError, decode_input_event, decode_packet, encode_audio_note,
+    encode_packet,
+)
 
 
 class FpgaLink(ABC):
@@ -156,7 +164,9 @@ class FakeFpgaLink(FpgaLink):
 
 
 class SpiFpgaLink(FpgaLink):
-    """真实 SPI 链接（仅在 Raspberry Pi 上可用，import spidev）。"""
+    """真实 SPI 链接（Raspberry Pi SPI0，FPGA 从机）。"""
+
+    MAGIC = b"\x52\x50"
 
     def __init__(self) -> None:
         try:
@@ -168,46 +178,127 @@ class SpiFpgaLink(FpgaLink):
         self._spi.open(CONFIG.HARDWARE.SPI_BUS, CONFIG.HARDWARE.SPI_DEVICE)
         self._spi.max_speed_hz = CONFIG.HARDWARE.SPI_SPEED_HZ
         self._spi.mode = CONFIG.HARDWARE.SPI_MODE
+        self._spi.bits_per_word = 8
         self._seq = 0
+        self._rx = b""  # 累积的接收字节流（FPGA 返回包）
 
-    def _transact(self, data: bytes) -> bytes:
+    # ---- 底层 ----
+
+    def _next_seq(self) -> int:
+        self._seq = (self._seq + 1) & 0xFFFFFFFF
+        return self._seq
+
+    def _xfer(self, data: bytes) -> bytes:
         return bytes(self._spi.xfer2(list(data)))
 
+    def _send_packet(self, pkt_type: int, payload: bytes = b"") -> None:
+        pkt = encode_packet(pkt_type, 0, self._next_seq(), payload)
+        self._rx += self._xfer(pkt)
+
+    def _extract_packets(self):
+        """从接收缓冲中提取完整返回包。"""
+        packets = []
+        while True:
+            idx = self._rx.find(self.MAGIC)
+            if idx < 0:
+                break
+            if idx > 0:
+                self._rx = self._rx[idx:]
+            if len(self._rx) < 13:
+                break
+            length = struct.unpack("<H", self._rx[5:7])[0]
+            total = 13 + length
+            if len(self._rx) < total:
+                break
+            raw = self._rx[:total]
+            self._rx = self._rx[total:]
+            try:
+                packets.append(decode_packet(raw))
+            except ProtocolError:
+                pass
+        return packets
+
+    def _drain(self, n: int = 1):
+        """发 n 个空字节，收集并返回解析出的包。"""
+        self._rx += self._xfer(b"\x00" * n)
+        return self._extract_packets()
+
+    def _wait_response(self, expected_type: int, timeout_ms: int = 20):
+        """等待并读取指定类型的响应包（先等响应生成，再一次 drain 多字节）。"""
+        time.sleep(0.0001)  # 等待 FPGA 响应生成（延迟约 20us）
+        deadline = time.time() + timeout_ms / 1000.0
+        while time.time() < deadline:
+            for p in self._drain(32):
+                if p.pkt_type == expected_type:
+                    return p
+            time.sleep(0.0001)
+        return None
+
+    # ---- FpgaLink 接口 ----
+
     def ping(self) -> bool:
-        from .fpga_protocol import PING, encode_packet
-        self._seq += 1
-        self._transact(encode_packet(PING, 0, self._seq, b""))
-        return True
+        self._send_packet(PING)
+        return self._wait_response(PONG) is not None
 
     def sync_time(self) -> int:
-        raise NotImplementedError("SPI 实板协议在 Raspberry Pi 上联调时实现")
+        """返回 FPGA System Time（tick）。"""
+        self._send_packet(SYNC_REQ)
+        p = self._wait_response(TIME_STATUS)
+        if p is None:
+            return 0
+        game_tick, system_tick = struct.unpack("<II", p.payload)
+        return system_tick
 
     def reset(self) -> None:
-        pass
+        self._send_packet(RESET)
 
     def prepare_game(self) -> None:
-        pass
+        self._send_packet(PREPARE_GAME)
 
     def start_game(self) -> None:
-        pass
+        self._send_packet(START_GAME)
 
     def pause_game(self) -> None:
-        pass
+        self._send_packet(PAUSE_GAME)
 
     def resume_game(self) -> None:
-        pass
+        self._send_packet(RESUME_GAME)
 
     def stop_game(self) -> None:
-        pass
+        self._send_packet(STOP_GAME)
 
     def send_audio_events(self, events: List[AudioEvent]) -> None:
-        pass
+        for e in events:
+            self._send_packet(
+                AUDIO_NOTE,
+                encode_audio_note(e.target_time, e.voice_id, e.midi_note, e.duration),
+            )
 
     def clear_audio(self) -> None:
-        pass
+        self._send_packet(AUDIO_CLEAR)
 
-    def poll(self) -> tuple[List[InputEvent], FpgaStatus]:
-        return [], FpgaStatus()
+    def poll(self):
+        """读输入事件 + 时间状态。"""
+        self._send_packet(TIME_REQ)
+        time.sleep(0.0001)  # 等待响应生成（约 20us）
+        packets = self._drain(32)
+        events = []
+        game_tick = 0
+        system_tick = 0
+        for p in packets:
+            if p.pkt_type == INPUT_EVENT:
+                key_id, ev_type, g_tick, s_tick, seq = decode_input_event(p.payload)
+                events.append(InputEvent(
+                    key=Key(key_id), type=InputType(ev_type), game_tick=g_tick,
+                    sequence=seq, system_tick=s_tick,
+                ))
+            elif p.pkt_type == TIME_STATUS:
+                game_tick, system_tick = struct.unpack("<II", p.payload)
+        status = FpgaStatus(game_tick=game_tick, system_tick=system_tick)
+        return events, status
 
     def close(self) -> None:
-        self._spi.close()
+        try:
+            self._spi.close()
+        except Exception:  # noqa: BLE001
+            pass
