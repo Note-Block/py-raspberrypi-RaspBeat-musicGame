@@ -1,5 +1,4 @@
-// top: Basys 3 顶层。只做模块连线/时钟/IO 分配，不承载完整业务协议。
-// 职责：100MHz -> 时间 -> SPI从机 + 协议 -> 输入采集 + 音频执行。
+
 `timescale 1ns / 1ps
 module top(
     input  wire        clk100,     // W5
