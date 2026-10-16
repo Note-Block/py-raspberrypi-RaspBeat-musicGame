@@ -43,8 +43,8 @@ module audio_scheduler(
                 stop_all    <= 1'b1;
                 stop_pending<= 8'b0;
             end else begin
-                // 触发队首事件
-                if (!fifo_empty && game_tick >= ev_target) begin
+                // 触发队首事件（!fifo_pop 抑制 fifo_pop 生效前 1 周期的重复触发）
+                if (!fifo_empty && game_tick >= ev_target && !fifo_pop) begin
                     fifo_pop    <= 1'b1;
                     start_pulse <= 1'b1;
                     start_id    <= ev_voice;

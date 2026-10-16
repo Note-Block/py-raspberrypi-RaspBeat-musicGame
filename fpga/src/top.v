@@ -159,9 +159,12 @@ module top(
     // ---- 音频 ----
     wire af_push, af_pop, af_empty;
     wire [31:0] af_target; wire [2:0] af_voice; wire [6:0] af_note; wire [31:0] af_dur;
+    // audio_buf 填充方向为"首字节最高位"，故 target/duration 需反转字节序成小端
     audio_event_fifo u_af(.clk(clk), .rst(rst), .push(af_push),
-        .target_tick(audio_buf[79:48]), .voice_id(audio_buf[42:40]),
-        .midi_note(audio_buf[38:32]), .duration_tick(audio_buf[31:0]),
+        .target_tick({audio_buf[55:48], audio_buf[63:56], audio_buf[71:64], audio_buf[79:72]}),
+        .voice_id(audio_buf[42:40]),
+        .midi_note(audio_buf[38:32]),
+        .duration_tick({audio_buf[7:0], audio_buf[15:8], audio_buf[23:16], audio_buf[31:24]}),
         .pop(af_pop), .o_target_tick(af_target), .o_voice_id(af_voice),
         .o_midi_note(af_note), .o_duration_tick(af_dur), .empty(af_empty), .full());
 

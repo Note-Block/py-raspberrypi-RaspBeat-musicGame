@@ -53,6 +53,10 @@ module packet_parser(
             pkt_valid <= 1'b0; payload_valid <= 1'b0;
             error_valid <= 1'b0; error_code <= 0;
             crc_init <= 1'b1; crc_valid <= 1'b0;
+            seq_cnt <= 0; len_cnt <= 0;
+            hdr_type <= 0; hdr_flags <= 0;
+            hdr_len <= 0; hdr_seq <= 0;
+            rx_crc <= 0;
         end else begin
             pkt_valid <= 1'b0;
             payload_valid <= 1'b0;
