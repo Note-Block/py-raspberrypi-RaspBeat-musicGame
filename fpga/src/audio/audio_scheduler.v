@@ -25,6 +25,7 @@ module audio_scheduler(
     reg [31:0] stop_time [0:7];
     reg [7:0]  stop_pending;
     integer i;
+    reg stop_done;
 
     always @(posedge clk) begin
         if (rst) begin
@@ -52,12 +53,15 @@ module audio_scheduler(
                     stop_time[ev_voice] <= ev_target + ev_dur;
                     stop_pending[ev_voice] <= 1'b1;
                 end
-                // 关闭到期 voice（每周期至多一个）
+                // 关闭到期 voice（每周期至多一个；用 stop_done 保证只处理第一个到期，
+                // 其余保持 stop_pending 下周期再处理，避免同时到期时只有最后一个被关闭）
+                stop_done = 1'b0;
                 for (i = 0; i < 8; i = i + 1) begin
-                    if (stop_pending[i] && game_tick >= stop_time[i]) begin
+                    if (!stop_done && stop_pending[i] && game_tick >= stop_time[i]) begin
                         stop_pulse <= 1'b1;
                         stop_id <= i[2:0];
                         stop_pending[i] <= 1'b0;
+                        stop_done = 1'b1;
                     end
                 end
             end
