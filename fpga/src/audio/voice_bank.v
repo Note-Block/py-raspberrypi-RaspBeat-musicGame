@@ -32,12 +32,14 @@ module voice_bank(
             if (stop_all) begin
                 for (i = 0; i < 8; i = i + 1) enable[i] <= 1'b0;
             end else begin
+                // 先 stop 后 start：同一 voice 在同 tick 的 stop+start，
+                // 后执行的 start 使 enable 最终为 1，避免短音符被 stop 覆盖而丢失
+                if (stop_pulse) begin
+                    enable[stop_id] <= 1'b0;
+                end
                 if (start_pulse) begin
                     notes[start_id] <= start_note;
                     enable[start_id] <= 1'b1;
-                end
-                if (stop_pulse) begin
-                    enable[stop_id] <= 1'b0;
                 end
             end
         end

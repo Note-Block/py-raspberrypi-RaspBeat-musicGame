@@ -44,17 +44,8 @@ module audio_scheduler(
                 stop_all    <= 1'b1;
                 stop_pending<= 8'b0;
             end else begin
-                // 触发队首事件（!fifo_pop 抑制 fifo_pop 生效前 1 周期的重复触发）
-                if (!fifo_empty && game_tick >= ev_target && !fifo_pop) begin
-                    fifo_pop    <= 1'b1;
-                    start_pulse <= 1'b1;
-                    start_id    <= ev_voice;
-                    start_note  <= ev_note;
-                    stop_time[ev_voice] <= ev_target + ev_dur;
-                    stop_pending[ev_voice] <= 1'b1;
-                end
-                // 关闭到期 voice（每周期至多一个；用 stop_done 保证只处理第一个到期，
-                // 其余保持 stop_pending 下周期再处理，避免同时到期时只有最后一个被关闭）
+                // 1) 先关闭到期 voice（每周期至多一个；用 stop_done 保证只处理第一个到期，
+                //    其余保持 stop_pending 下周期再处理）
                 stop_done = 1'b0;
                 for (i = 0; i < 8; i = i + 1) begin
                     if (!stop_done && stop_pending[i] && game_tick >= stop_time[i]) begin
@@ -63,6 +54,15 @@ module audio_scheduler(
                         stop_pending[i] <= 1'b0;
                         stop_done = 1'b1;
                     end
+                end
+                // 2) 再触发队首事件（先 stop 后 start，避免同 voice 短音符 stop/start 冲突）
+                if (!fifo_empty && game_tick >= ev_target && !fifo_pop) begin
+                    fifo_pop    <= 1'b1;
+                    start_pulse <= 1'b1;
+                    start_id    <= ev_voice;
+                    start_note  <= ev_note;
+                    stop_time[ev_voice] <= ev_target + ev_dur;
+                    stop_pending[ev_voice] <= 1'b1;
                 end
             end
         end
