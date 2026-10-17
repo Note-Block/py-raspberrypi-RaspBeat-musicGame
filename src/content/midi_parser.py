@@ -1,8 +1,10 @@
 """MIDI 文件解析：Tempo Map + 音乐音符 + 谱面原始音符。
 
-解析规则见 docs/SPEC_CHANGES.md SC-1：
-- 谱面音符 = MIDI note 10/11/12/13（其余音高一律为音乐音符）。
-- 单键/长键的区分由 chart_parser.py 按通道中位时长决定。
+解析规则见 docs/SPEC_CHANGES.md SC-4：
+- 通过 track name 末尾数字解析 FL channel ID。
+- FL channel 1~5 = 音乐轨道（音符统一上移 OCTAVE_SHIFT 补偿）。
+- FL channel 10 = 单键谱面；11 = 长键谱面。
+- 其他 track 忽略。
 """
 from __future__ import annotations
 
@@ -16,6 +18,18 @@ from config import CONFIG, ms_to_tick
 from .models import MusicNote, TempoMap
 
 
+def parse_fl_channel(track_name: str) -> int:
+    """从 track name 解析 FL channel ID（最后一个空格右边的数字）。
+
+    "3x Osc 1" -> 1；"FL Keys 10" -> 10；""（conductor 轨）-> -1（无法解析）。
+    """
+    parts = track_name.rstrip().split()
+    if not parts:
+        return -1
+    last = parts[-1]
+    return int(last) if last.isdigit() else -1
+
+
 @dataclass(frozen=True)
 class RawNote:
     """解析出的原始音符（未分类）。tick 均为 MIDI tick。"""
@@ -25,6 +39,7 @@ class RawNote:
     end_tick: int
     track_index: int
     source_index: int
+    fl_channel: int = -1   # 从 track name 解析出的 FL channel ID；-1 表示无法解析
 
 
 @dataclass
@@ -32,6 +47,7 @@ class MidiParseResult:
     tempo_map: TempoMap
     music_notes: List[MusicNote] = field(default_factory=list)
     chart_notes_raw: List[RawNote] = field(default_factory=list)
+    chart_pitch_errors: List[RawNote] = field(default_factory=list)
 
 
 def _iter_tempo_events(midi: mido.MidiFile) -> List[Tuple[int, int]]:
@@ -52,6 +68,7 @@ def _iter_raw_notes(midi: mido.MidiFile) -> Tuple[List[RawNote], int]:
     total_ticks = 0
     source_index = 0
     for track_index, track in enumerate(midi.tracks):
+        fl_channel = parse_fl_channel(track.name)
         abs_tick = 0
         open_notes: dict[Tuple[int, int], List[int]] = {}  # (channel, pitch) -> [start ticks]
         for msg in track:
@@ -71,6 +88,7 @@ def _iter_raw_notes(midi: mido.MidiFile) -> Tuple[List[RawNote], int]:
                         end_tick=abs_tick,
                         track_index=track_index,
                         source_index=source_index,
+                        fl_channel=fl_channel,
                     ))
                     source_index += 1
                     total_ticks = max(total_ticks, abs_tick)
@@ -92,11 +110,12 @@ def parse_midi(path: Path) -> MidiParseResult:
 
     result = MidiParseResult(tempo_map=tempo_map)
     chart_pitches = CONFIG.MIDI.CHART_NOTE_PITCHES
+    music_channels = CONFIG.MIDI.MUSIC_CHANNELS
+    single_ch = CONFIG.MIDI.CHART_SINGLE_CHANNEL
+    long_ch = CONFIG.MIDI.CHART_LONG_CHANNEL
     shift = CONFIG.MIDI.OCTAVE_SHIFT
     for rn in raw_notes:
-        if rn.pitch in chart_pitches:
-            result.chart_notes_raw.append(rn)
-        else:
+        if rn.fl_channel in music_channels:
             result.music_notes.append(MusicNote(
                 start_time=ms_to_tick(tempo_map.tick_to_ms(rn.start_tick)),
                 end_time=ms_to_tick(tempo_map.tick_to_ms(rn.end_tick)),
@@ -107,4 +126,10 @@ def parse_midi(path: Path) -> MidiParseResult:
                 start_tick=rn.start_tick,
                 end_tick=rn.end_tick,
             ))
+        elif rn.fl_channel in (single_ch, long_ch):
+            if rn.pitch in chart_pitches:
+                result.chart_notes_raw.append(rn)
+            else:
+                result.chart_pitch_errors.append(rn)
+        # 其他 fl_channel（含 -1）一律忽略
     return result

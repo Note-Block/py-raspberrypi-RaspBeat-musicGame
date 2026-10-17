@@ -6,7 +6,7 @@ import pytest
 
 from config import CONFIG
 from content.chart_parser import parse_chart
-from content.midi_parser import parse_midi
+from content.midi_parser import parse_fl_channel, parse_midi
 from content.models import NoteType
 from content.song_catalog import build_catalog
 from content.song_loader import load_song
@@ -24,7 +24,8 @@ def test_parse_testsong():
     assert len(r.chart_notes_raw) == 161
 
 
-def test_chart_single_long_by_channel():
+def test_chart_single_long_by_track():
+    # FL channel 10 -> 单键，11 -> 长键
     r = parse_midi(TESTSONG / "testSong.mid")
     chart = parse_chart(r.chart_notes_raw, r.tempo_map)
     singles = [c for c in chart if c.type is NoteType.SINGLE]
@@ -41,6 +42,31 @@ def test_chart_lane_mapping():
     # 音高 10->lane4, 11->lane3, 12->lane2, 13->lane1（所有谱面音符都映射）
     lanes = set(c.lane for c in chart)
     assert lanes == {1, 2, 3, 4}
+
+
+def test_parse_fl_channel():
+    # FL 导出 track name 严格为 "乐器名称 + 空格 + FL channel ID"
+    assert parse_fl_channel("3x Osc 1") == 1
+    assert parse_fl_channel("3x Osc 10") == 10
+    assert parse_fl_channel("3x Osc 11") == 11
+    assert parse_fl_channel("FL Keys 1") == 1
+    assert parse_fl_channel("") == -1
+    assert parse_fl_channel("Lead") == -1
+
+
+def test_track_based_separation():
+    # midtracktest.mid: track1-5 音乐, track10 单键(音高9非法), track11 长键(音高10), 其余忽略
+    r = parse_midi(Path(__file__).resolve().parent.parent / "midtracktest.mid")
+    assert len(r.music_notes) == 5
+    # 音乐轨道 +12 补偿
+    assert sorted(mn.midi_note for mn in r.music_notes) == [12, 13, 14, 15, 16]
+    assert len(r.chart_notes_raw) == 1
+    assert r.chart_notes_raw[0].fl_channel == 11
+    assert r.chart_notes_raw[0].pitch == 10
+    # track10 音高 9 非法
+    assert len(r.chart_pitch_errors) == 1
+    assert r.chart_pitch_errors[0].fl_channel == 10
+    assert r.chart_pitch_errors[0].pitch == 9
 
 
 def test_load_testsong_valid():

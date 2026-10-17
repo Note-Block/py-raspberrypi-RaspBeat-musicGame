@@ -137,6 +137,18 @@ def validate_chart(chart_notes) -> List[ValidationError]:
     return errors
 
 
+def validate_chart_pitch(chart_pitch_errors) -> List[ValidationError]:
+    """验证谱面轨道音高合法：FL channel 10/11 中只允许 10/11/12/13。"""
+    errors: List[ValidationError] = []
+    for rn in chart_pitch_errors:
+        errors.append(ValidationError(
+            "CHART_PITCH", ErrorType.MIDI,
+            f"谱面轨道(FL channel {rn.fl_channel})出现非法音高 {rn.pitch}（允许 10/11/12/13）",
+            field=f"track_index={rn.track_index}",
+        ))
+    return errors
+
+
 def validate_midi_file(path: Path) -> List[ValidationError]:
     """验证 MIDI 文件能否被解析。"""
     errors: List[ValidationError] = []

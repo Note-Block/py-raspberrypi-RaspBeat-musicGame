@@ -77,12 +77,15 @@ class _Judge:
 
 
 class _Midi:
-    """MIDI / 谱面解析规则（见 docs/SPEC_CHANGES.md SC-1）。"""
+    """MIDI / 谱面解析规则（见 docs/SPEC_CHANGES.md SC-4）。"""
+    # 通过 track name 末尾数字解析 FL channel ID：
+    #   "3x Osc 1" -> 1（音乐）；"3x Osc 10" -> 10（单键）；"3x Osc 11" -> 11（长键）
+    MUSIC_CHANNELS = frozenset({1, 2, 3, 4, 5})
+    CHART_SINGLE_CHANNEL = 10
+    CHART_LONG_CHANNEL = 11
     CHART_NOTE_PITCHES = frozenset({10, 11, 12, 13})
     # 谱面音高 -> lane（10->T4, 11->T3, 12->T2, 13->T1）
     PITCH_TO_LANE = {10: 4, 11: 3, 12: 2, 13: 1}
-    # 长键判定阈值：谱面通道中位时长 >= 该值 -> 长键通道
-    CHART_LONG_MIN_MS = 120.0
     DEFAULT_TEMPO_US = 500000          # MIDI 标准默认 120 BPM
     # FL Studio 导出的 MIDI 比标准低 8 度，音乐音符统一上移 12 个半音补偿
     # （仅作用于音乐音符；谱面音符 10/11/12/13 不受影响）

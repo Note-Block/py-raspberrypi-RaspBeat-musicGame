@@ -10,7 +10,7 @@ from .chart_parser import parse_chart
 from .metadata_parser import parse_metadata
 from .midi_parser import parse_midi
 from .models import ChartNote, MusicNote, SongMeta, SongPackage, TempoMap
-from .validator import ErrorType, ValidationError, validate_chart, validate_cover_png, validate_json, validate_midi_file
+from .validator import ErrorType, ValidationError, validate_chart, validate_chart_pitch, validate_cover_png, validate_json, validate_midi_file
 
 
 @dataclass
@@ -65,6 +65,7 @@ def load_song(song_id: str) -> LoadResult:
     errors.extend(validate_midi_file(midi_path))
     errors.extend(validate_json(json_path, midi_result.tempo_map.total_ms))
     errors.extend(validate_cover_png(cover_path))
+    errors.extend(validate_chart_pitch(midi_result.chart_pitch_errors))
     errors.extend(validate_chart(chart_notes))
 
     if any(e.fatal for e in errors):
