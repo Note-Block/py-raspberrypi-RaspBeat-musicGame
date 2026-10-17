@@ -15,6 +15,7 @@ class TitleScreen(ScreenBase):
     def __init__(self, ctx, app=None):
         super().__init__(ctx, app)
         self._entered_ms: Optional[int] = None
+        self._now_ms = 0
 
     def enter(self, *args, **kwargs) -> None:
         self._entered_ms = None
@@ -31,6 +32,7 @@ class TitleScreen(ScreenBase):
     def update(self, now_ms: int) -> None:
         if self._entered_ms is None:
             self._entered_ms = now_ms
+        self._now_ms = now_ms
 
     def render(self, fb: Framebuffer) -> None:
         fb.clear()
@@ -39,8 +41,8 @@ class TitleScreen(ScreenBase):
         if title:
             blit(fb, title, *ui.TITLE_IMG_POS)
 
-        # Press Any Key：周期 200ms，显示 50ms，隐藏 150ms
-        now = self._entered_ms or 0
+        # Press Any Key：周期 200ms，亮 150ms，灭 50ms
+        now = self._now_ms
         period = CONFIG.TIMING.TITLE_FLASH_PERIOD_MS
         on = CONFIG.TIMING.TITLE_FLASH_ON_MS
         if (now % period) < on:

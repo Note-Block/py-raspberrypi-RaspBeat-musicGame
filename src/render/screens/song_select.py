@@ -124,8 +124,10 @@ class SongSelectScreen(ScreenBase):
 
     def _cover_image(self):
         song_id = self.entries[self.index]
-        if song_id == "RANDOM" or self.app is None:
+        if self.app is None:
             return None
+        if song_id == "RANDOM":
+            return self.ctx.image(CONFIG.PATHS.MENU_RANDOM_COVER)
         pkg = self.app.catalog.get(song_id)
         if pkg is None:
             return None

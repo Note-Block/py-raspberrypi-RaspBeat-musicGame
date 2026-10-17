@@ -262,6 +262,7 @@ class _Paths:
 
     MENU_COVER_FRAME = RES_DIR / "menu" / "coverFrame.png"
     MENU_CHECK_RANDOM = RES_DIR / "menu" / "checkRandom.mid"
+    MENU_RANDOM_COVER = RES_DIR / "menu" / "randomSong.png"
 
     GAME_HEALTH = RES_DIR / "game" / "health.png"
     GAME_SONG_TIME = RES_DIR / "game" / "songTime.png"
