@@ -19,9 +19,12 @@ def test_full_state_flow(tmp_path, monkeypatch):
     rt.step(0)
     assert rt.sm.state is State.SONG_SELECT
 
-    # 确认 RANDOM -> GAME_PREPARE
-    fpga.inject_input(Key.K1, InputType.DOWN)  # index 0(RANDOM) -> 1(testSong)
-    rt.step(0)
+    # 前进到 testSong 并确认 -> GAME_PREPARE
+    screen = rt.sm.screen
+    target = screen.entries.index("testSong")
+    for _ in range(target):  # 从 RANDOM(index 0) 前进到 testSong
+        fpga.inject_input(Key.K1, InputType.DOWN)
+        rt.step(0)
     fpga.inject_input(Key.K2, InputType.DOWN)
     rt.step(0)
     assert rt.sm.state is State.GAME_PREPARE
