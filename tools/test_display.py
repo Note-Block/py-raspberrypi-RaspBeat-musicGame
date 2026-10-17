@@ -142,8 +142,8 @@ def run_menu(ctx: RenderContext, display, fb: Framebuffer) -> None:
         }
     app = _MockApp(catalog, grade_store)
     screen = SongSelectScreen(ctx, app)
-    screen.index = min(1, len(screen.entries) - 1)  # 第一个真实歌曲，跳过 RANDOM
-    screen.enter()
+    screen.enter()  # enter 会把 index 重置为 0（RANDOM）
+    screen.index = min(1, len(screen.entries) - 1)  # 第一个真实歌曲 testSong，跳过 RANDOM
     print(f"歌曲选择界面：选中 {screen.entries[screen.index]}，文字滚动展示中，Ctrl+C 退出")
     t0 = time.monotonic()
     try:
@@ -219,9 +219,19 @@ def run_score(ctx: RenderContext, display, fb: Framebuffer, song_id: str, hp_cur
     app = _MockApp(catalog, grade_store)
     app.current_result = result
     app._song_id = song_id
-    ResultScreen(ctx, app).render(fb)
-    display.write(fb)
-    print(f"结算界面：{song_id} 曲线={hp_curve} 血条={hp_curve[-1]}")
+    screen = ResultScreen(ctx, app)
+    screen.enter()
+    print(f"结算界面：{song_id} 曲线={hp_curve} 血条={hp_curve[-1]}，标题滚动中，Ctrl+C 退出")
+    t0 = time.monotonic()
+    try:
+        while True:
+            now_ms = int((time.monotonic() - t0) * 1000)
+            screen.update(now_ms)
+            screen.render(fb)
+            display.write(fb)
+            time.sleep(0.03)
+    except KeyboardInterrupt:
+        print("已退出")
 
 
 # ---- 参数解析（手动，避免 argparse 对单横线长选项的歧义） ----

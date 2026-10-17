@@ -101,9 +101,10 @@ class SongSelectScreen(ScreenBase):
         meta = self._current_meta()
         draw_text(fb, self._marquee_text(meta.get("title", "RANDOM"), ui.SELECT_TITLE_MAX_CHARS, now),
                   self.ctx.font_3x4, *ui.SELECT_SONG_NAME_POS)
-        draw_text(fb, "Art:" + (meta.get("artist", "")[:ui.SELECT_ARTIST_MAX_CHARS]),
-                  self.ctx.font_3x4, *ui.SELECT_ARTIST_POS)
-        draw_text_rotated_cw_top_left(fb, "Map:" + meta.get("chart_author", "")[:ui.SELECT_CHART_AUTHOR_MAX_CHARS],
+        artist = Marquee(meta.get("artist", ""), ui.SELECT_ARTIST_MAX_CHARS).visible(now)
+        draw_text(fb, "Art:" + artist, self.ctx.font_3x4, *ui.SELECT_ARTIST_POS)
+        chart_author = Marquee(meta.get("chart_author", ""), ui.SELECT_CHART_AUTHOR_MAX_CHARS).visible(now)
+        draw_text_rotated_cw_top_left(fb, "Map:" + chart_author,
                                       self.ctx.font_3x4, *ui.SELECT_CHART_AUTHOR_POS)
         draw_text_rotated_cw_top_left(fb, "BPM:" + str(int(round(meta.get("bpm", 120))))[:ui.SELECT_BPM_MAX_CHARS],
                                       self.ctx.font_3x4, *ui.SELECT_BPM_POS)

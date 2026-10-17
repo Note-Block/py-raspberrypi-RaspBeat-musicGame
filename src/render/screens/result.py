@@ -61,10 +61,12 @@ class ResultScreen(ScreenBase):
         meta = self._meta()
         title = Marquee(meta.get("title", ""), ui.RESULT_TITLE_MAX_CHARS).visible(self._now_ms)
         draw_text(fb, title, self.ctx.font_3x4, *ui.RESULT_TITLE_POS)
-        draw_text(fb, "Art:" + meta.get("artist", "")[:9], self.ctx.font_3x4, *ui.RESULT_ARTIST_POS)
+        artist = Marquee(meta.get("artist", ""), 9).visible(self._now_ms)
+        draw_text(fb, "Art:" + artist, self.ctx.font_3x4, *ui.RESULT_ARTIST_POS)
         draw_text(fb, "BPM:" + str(int(round(meta.get("bpm", 120))))[:5],
                   self.ctx.font_3x4, *ui.RESULT_BPM_POS)
-        draw_text_rotated_cw_top_left(fb, "Map:" + meta.get("chart_author", "")[:9],
+        chart_author = Marquee(meta.get("chart_author", ""), 9).visible(self._now_ms)
+        draw_text_rotated_cw_top_left(fb, "Map:" + chart_author,
                                       self.ctx.font_3x4, *ui.RESULT_CHART_AUTHOR_POS)
 
         # Grade / Score / Status
