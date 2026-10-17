@@ -104,7 +104,7 @@ class GameplayScreen(ScreenBase):
             if j.lane in ui.JUDGMENT_POS:
                 text = {
                     JudgmentType.PURE: "PURE",
-                    JudgmentType.FAR: "FAR_",
+                    JudgmentType.FAR: "FAR",
                     JudgmentType.LOST: "LOST",
                 }[j.result]
                 draw_text(fb, text, self.ctx.font_3x4, *ui.JUDGMENT_POS[j.lane])
