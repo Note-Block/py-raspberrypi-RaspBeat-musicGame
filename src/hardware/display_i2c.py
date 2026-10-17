@@ -110,11 +110,20 @@ class I2cDisplay(Display):
     def write(self, fb: Framebuffer) -> None:
         if self._bus is None:
             self.init()
-        data = fb.to_bytes()  # 1024 bytes，每行 16 字节，共 64 行 / 8 页
         col_offset = 2 if self.controller != "SSD1306" else 0
+        # framebuffer 是横向位图（每行 16 字节，每字节 8 个水平像素）；
+        # SSD1306/SH1106 内存是纵向页（每页 8 行 × 128 列，每字节 = 某列的 8 个垂直像素）。
+        # 因此必须逐页转置：page p 的第 col 字节，bit0~7 = 行 p*8+0 ~ p*8+7。
         for page in range(8):
             self._cmd(0xB0 + page, 0x00 + (col_offset & 0x0F), 0x10 + (col_offset >> 4))
-            chunk = data[page * 128:(page + 1) * 128]
+            chunk = bytearray(128)
+            for col in range(128):
+                byte = 0
+                for row in range(8):
+                    fy = page * 8 + row
+                    if fb.get_pixel_fb(col, fy):
+                        byte |= 1 << row
+                chunk[col] = byte
             # SMBus 单次最多 32 字节，分 4 块
             for i in range(0, 128, 32):
                 self._bus.write_i2c_block_data(self.address, 0x40, list(chunk[i:i + 32]))
