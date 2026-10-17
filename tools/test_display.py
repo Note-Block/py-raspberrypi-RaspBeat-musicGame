@@ -101,14 +101,14 @@ def run_title(ctx: RenderContext, display, fb: Framebuffer) -> None:
     screen = TitleScreen(ctx, app)
     screen.enter()
     t0 = time.monotonic()
-    print("标题界面闪烁中，Ctrl+C 退出")
+    print("标题界面闪烁中（亮 300ms / 灭 200ms），Ctrl+C 退出")
     try:
         while True:
             now_ms = int((time.monotonic() - t0) * 1000)
             screen.update(now_ms)
             screen.render(fb)
             display.write(fb)
-            time.sleep(0.03)
+            time.sleep(0.001)
     except KeyboardInterrupt:
         print("已退出")
 
@@ -185,9 +185,18 @@ def run_game(ctx: RenderContext, display, fb: Framebuffer, song_id: str, health:
     )
     app = _MockApp(catalog, grade_store)
     app.snapshot = snap
-    GameplayScreen(ctx, app).render(fb)
-    display.write(fb)
-    print(f"游戏界面：{song_id} 血量 {health}% 时间 {time_pct}%")
+    screen = GameplayScreen(ctx, app)
+    print(f"游戏界面：{song_id} 血量 {health}% 时间 {time_pct}%，歌曲名滚动中，Ctrl+C 退出")
+    t0 = time.monotonic()
+    try:
+        while True:
+            now_ms = int((time.monotonic() - t0) * 1000)
+            screen.update(now_ms)
+            screen.render(fb)
+            display.write(fb)
+            time.sleep(0.03)
+    except KeyboardInterrupt:
+        print("已退出")
 
 
 def run_score(ctx: RenderContext, display, fb: Framebuffer, song_id: str, hp_curve: List[int]) -> None:

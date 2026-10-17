@@ -44,4 +44,8 @@ class Marquee:
 
     def visible(self, elapsed_ms: int) -> str:
         off = self.offset(elapsed_ms)
-        return self.text[off:off + self.slot_chars]
+        if not self.scrolls:
+            return self.text[:self.slot_chars]
+        # 补空格到槽位宽度：文字向左滚动时窗口宽度固定，最后阶段右端为空白
+        # （文字尾部逐个从左端移出，直到“全部离开显示区域”）
+        return self.text[off:off + self.slot_chars].ljust(self.slot_chars)

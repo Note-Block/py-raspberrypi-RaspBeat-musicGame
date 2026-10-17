@@ -43,8 +43,8 @@ class _Timing:
     NOTE_ADVANCE_MS = 600
     SONG_END_DELAY_MS = 3000
 
-    TITLE_FLASH_PERIOD_MS = 200
-    TITLE_FLASH_ON_MS = 150
+    TITLE_FLASH_PERIOD_MS = 500
+    TITLE_FLASH_ON_MS = 300
 
     PREVIEW_DELAY_MS = 200
     PAUSE_HOLD_MS = 500
@@ -117,7 +117,7 @@ class _Render:
     # 判定显示字符串
     JUDGMENT_TEXT = {
         "PURE": "PURE",
-        "FAR": "FAR_",    # _ 代表一个普通空格
+        "FAR": "FAR",
         "LOST": "LOST",
     }
 
