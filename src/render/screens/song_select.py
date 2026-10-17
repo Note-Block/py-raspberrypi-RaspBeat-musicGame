@@ -93,10 +93,10 @@ class SongSelectScreen(ScreenBase):
         # 左侧静态信息
         frame = self.ctx.image(CONFIG.PATHS.MENU_COVER_FRAME)
         if frame:
-            blit(fb, frame, *ui.SELECT_COVER_FRAME_POS, transparent=False)
+            blit(fb, frame, *ui.SELECT_COVER_FRAME_POS)
         cover = self._cover_image()
         if cover:
-            blit(fb, cover, *ui.SELECT_COVER_POS, transparent=False)
+            blit(fb, cover, *ui.SELECT_COVER_POS)
 
         meta = self._current_meta()
         draw_text(fb, self._marquee_text(meta.get("title", "RANDOM"), ui.SELECT_TITLE_MAX_CHARS, now),

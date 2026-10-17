@@ -1,4 +1,4 @@
-"""1-bit 位图与 PNG 加载/缩放/blit。"""
+"""3 态位图（透明/黑/白）与 PNG 加载/缩放/blit。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,23 +7,28 @@ from PIL import Image
 
 from .framebuffer import Framebuffer, H, W
 
+# 像素三态
+TRANSPARENT = 0
+BLACK = 1
+WHITE = 2
+
 
 class Bitmap:
-    """1-bit 位图，0-based 左上角，row-major。"""
+    """3 态位图，0-based 左上角，row-major。像素值 TRANSPARENT/BLACK/WHITE。"""
 
     def __init__(self, width: int, height: int) -> None:
         self.width = width
         self.height = height
-        self._bits = bytearray(width * height)
+        self._px = bytearray(width * height)
 
     def get(self, x: int, y: int) -> int:
         if 0 <= x < self.width and 0 <= y < self.height:
-            return self._bits[y * self.width + x]
-        return 0
+            return self._px[y * self.width + x]
+        return TRANSPARENT
 
     def set(self, x: int, y: int, value: int) -> None:
         if 0 <= x < self.width and 0 <= y < self.height:
-            self._bits[y * self.width + x] = 1 if value else 0
+            self._px[y * self.width + x] = value
 
     @classmethod
     def blank(cls, width: int, height: int) -> "Bitmap":
@@ -39,17 +44,16 @@ class Bitmap:
 
 
 def load_bitmap(path: Path) -> Bitmap:
-    """加载 PNG 并转为 1-bit（非零像素 -> 白=1）。"""
+    """加载 PNG：alpha<128 为透明；否则亮度>=128 为白、<128 为黑。"""
     with Image.open(path) as im:
-        gray = im.convert("L")
-        w, h = gray.size
+        rgba = im.convert("RGBA")
+        w, h = rgba.size
         bmp = Bitmap(w, h)
-        px = list(gray.getdata())
-        for y in range(h):
-            row = y * w
-            for x in range(w):
-                if px[row + x] > 0:
-                    bmp.set(x, y, 1)
+        for i, (r, g, b, a) in enumerate(rgba.getdata()):
+            if a < 128:
+                continue  # 透明
+            lum = (r * 299 + g * 587 + b * 114) // 1000
+            bmp._px[i] = WHITE if lum >= 128 else BLACK
         return bmp
 
 
@@ -64,12 +68,8 @@ def nearest_scale(src: Bitmap, new_w: int, new_h: int) -> Bitmap:
     return out
 
 
-def blit(fb: Framebuffer, bmp: Bitmap, x: int, y: int, transparent: bool = True) -> None:
-    """把位图左下角放到逻辑坐标 (x,y)。
-
-    transparent=True：只画白色像素（1），黑色像素当作透明（字体/图标）。
-    transparent=False：黑白都画（封面等不透明图）。
-    """
+def blit(fb: Framebuffer, bmp: Bitmap, x: int, y: int) -> None:
+    """把位图左下角放到逻辑坐标 (x,y)。透明像素不画，黑画 0，白画 1。"""
     for py in range(bmp.height):
         ly = y + (bmp.height - 1 - py)
         if ly < 1 or ly > H:
@@ -79,6 +79,6 @@ def blit(fb: Framebuffer, bmp: Bitmap, x: int, y: int, transparent: bool = True)
             if lx < 1 or lx > W:
                 continue
             v = bmp.get(px, py)
-            if transparent and not v:
+            if v == TRANSPARENT:
                 continue
-            fb.set_pixel(lx, ly, v)
+            fb.set_pixel(lx, ly, 1 if v == WHITE else 0)

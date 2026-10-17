@@ -4,7 +4,7 @@ from __future__ import annotations
 from config import CONFIG
 from .font import Font
 from .framebuffer import Framebuffer, H, W
-from .image import Bitmap, blit
+from .image import Bitmap, WHITE, blit
 
 SPACING = CONFIG.FONTS.GLYPH_SPACING_PX
 
@@ -16,7 +16,7 @@ def measure_text(text: str, font: Font) -> int:
 
 
 def render_text_bitmap(text: str, font: Font) -> Bitmap:
-    """把文本渲染成一张 1-bit 位图（白字、黑透明）。"""
+    """把文本渲染成一张 3 态位图（白字、透明背景）。"""
     w = measure_text(text, font)
     bmp = Bitmap.blank(max(w, 1), font.height)
     for i, ch in enumerate(text):
@@ -26,8 +26,8 @@ def render_text_bitmap(text: str, font: Font) -> Bitmap:
         ox = i * (font.width + SPACING)
         for gy in range(g.height):
             for gx in range(g.width):
-                if g.get(gx, gy):
-                    bmp.set(ox + gx, gy, 1)
+                if g.get(gx, gy) == WHITE:
+                    bmp.set(ox + gx, gy, WHITE)
     return bmp
 
 
@@ -36,7 +36,7 @@ def draw_text(fb: Framebuffer, text: str, font: Font, x: int, y: int) -> None:
     for i, ch in enumerate(text):
         g = font.glyph(ch)
         if g is not None:
-            blit(fb, g, x + i * (font.width + SPACING), y, transparent=True)
+            blit(fb, g, x + i * (font.width + SPACING), y)
 
 
 def top_right_ref(rx: int, ry: int):
@@ -58,4 +58,4 @@ def draw_text_rotated_cw(fb: Framebuffer, text: str, font: Font, x: int, y: int)
     """顺时针旋转 90° 的文本，旋转后的左下角位于 (x,y)。"""
     bmp = render_text_bitmap(text, font)
     rotated = bmp.rotated_cw()
-    blit(fb, rotated, x, y, transparent=True)
+    blit(fb, rotated, x, y)

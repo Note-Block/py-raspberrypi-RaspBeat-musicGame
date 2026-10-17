@@ -44,7 +44,7 @@ class _Timing:
     SONG_END_DELAY_MS = 3000
 
     TITLE_FLASH_PERIOD_MS = 200
-    TITLE_FLASH_ON_MS = 50
+    TITLE_FLASH_ON_MS = 150
 
     PREVIEW_DELAY_MS = 200
     PAUSE_HOLD_MS = 500
@@ -170,7 +170,9 @@ class _Ui:
     GAME_GRADE_POS = (2, 55)
     GAME_SCORE_POS = (10, 55)
     GAME_COMBO_POS = (2, 49)
-    GAME_SONG_TIME_FRAME_TOP_RIGHT = (1, 1)
+    GAME_SONG_TIME_FRAME_POS = (74, 61)      # 歌曲进度条外框（左下角）
+    GAME_SONG_TIME_FILL_100_P1 = (80, 62)    # 进度条内部 48×2 实心填充
+    GAME_SONG_TIME_FILL_100_P2 = (127, 63)
     GAME_SONG_TIME_POS = (2, 6)          # 右上角参考系
     GAME_TITLE_POS = (2, 12)             # 右上角参考系
     JUDGMENT_POS = {1: (11, 3), 2: (43, 3), 3: (72, 3), 4: (103, 3)}
@@ -184,7 +186,7 @@ class _Ui:
     PAUSE_ARROW_POS = {"CONTINUE": (35, 30), "REPLAY": (35, 23), "BACK_TO_MENU": (35, 16)}
 
     # 结束展示
-    RESULT_HEALTH_FRAME_POS = (60, 1)
+    RESULT_HEALTH_FRAME_POS = (61, 1)     # 血条框+曲线框二合一外框（左下角）
     RESULT_COVER_FRAME_POS = (2, 14)
     RESULT_COVER_POS = (3, 15)
     RESULT_TITLE_POS = (63, 59)
@@ -194,8 +196,10 @@ class _Ui:
     RESULT_GRADE_POS = (63, 40)
     RESULT_SCORE_POS = (71, 40)
     RESULT_STATUS_POS = (96, 40)
-    RESULT_HEALTH_CHART_P1 = (64, 20)
-    RESULT_HEALTH_CHART_P2 = (125, 63)
+    RESULT_HEALTH_BAR_100_P1 = (78, 53)  # 血量条 48×3 棋盘填充
+    RESULT_HEALTH_BAR_100_P2 = (125, 55)
+    RESULT_HEALTH_CHART_P1 = (64, 20)    # 血量历史曲线区域
+    RESULT_HEALTH_CHART_P2 = (125, 36)
     RESULT_STATS_COL1_TOP_LEFT = (63, 16)
     RESULT_STATS_COL2_TOP_LEFT = (99, 16)
 

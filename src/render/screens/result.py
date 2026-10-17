@@ -8,7 +8,7 @@ from core.events import StateChange
 from content.models import InputType, State
 from render.framebuffer import Framebuffer
 from render.image import blit
-from render.primitives import line
+from render.primitives import fill_rect_checker, line
 from render.text_layout import draw_text, draw_text_rotated_cw
 from .base import ScreenBase
 from .util import format_score4
@@ -46,16 +46,16 @@ class ResultScreen(ScreenBase):
             return
         ui = CONFIG.UI
 
-        # 固定健康框 + 封面框 + 封面
+        # 血条框 + 曲线框二合一外框
         health = self.ctx.image(CONFIG.PATHS.SCORE_HEALTH)
         if health:
-            blit(fb, health, *ui.RESULT_HEALTH_FRAME_POS, transparent=False)
+            blit(fb, health, *ui.RESULT_HEALTH_FRAME_POS)
         frame = self.ctx.image(CONFIG.PATHS.MENU_COVER_FRAME)
         if frame:
-            blit(fb, frame, *ui.RESULT_COVER_FRAME_POS, transparent=False)
+            blit(fb, frame, *ui.RESULT_COVER_FRAME_POS)
         cover = self._cover()
         if cover:
-            blit(fb, cover, *ui.RESULT_COVER_POS, transparent=False)
+            blit(fb, cover, *ui.RESULT_COVER_POS)
 
         meta = self._meta()
         draw_text(fb, meta.get("title", "")[:ui.RESULT_TITLE_MAX_CHARS],
@@ -71,8 +71,9 @@ class ResultScreen(ScreenBase):
         draw_text(fb, format_score4(result.score), self.ctx.font_score_num, *ui.RESULT_SCORE_POS)
         stat = self.ctx.image(CONFIG.PATHS.SCORE_STAT_DIR / f"{result.status.value}.png")
         if stat:
-            blit(fb, stat, *ui.RESULT_STATUS_POS, transparent=True)
+            blit(fb, stat, *ui.RESULT_STATUS_POS)
 
+        self._render_health_bar(fb, result)
         self._render_health_chart(fb, result)
         self._render_stats(fb, result)
 
@@ -94,6 +95,18 @@ class ResultScreen(ScreenBase):
             return {"title": song_id, "artist": "", "chart_author": "", "bpm": 120}
         return {"title": pkg.meta.title, "artist": pkg.meta.artist,
                 "chart_author": pkg.meta.chart_author, "bpm": pkg.bpm}
+
+    def _render_health_bar(self, fb: Framebuffer, result) -> None:
+        """结算血量条：48×3 棋盘填充，按最终血量比例。"""
+        ui = CONFIG.UI
+        final_health = result.health_history[-1][1] if result.health_history else 0
+        final_health = max(0, min(100, final_health))
+        x0, y0 = ui.RESULT_HEALTH_BAR_100_P1  # (78,53)
+        x1, y1 = ui.RESULT_HEALTH_BAR_100_P2  # (125,55)
+        width = x1 - x0 + 1  # 48
+        fill_px = int(round(width * final_health / 100.0))
+        if fill_px > 0:
+            fill_rect_checker(fb, x0, y0, x0 + fill_px - 1, y1)
 
     def _render_health_chart(self, fb: Framebuffer, result) -> None:
         ui = CONFIG.UI

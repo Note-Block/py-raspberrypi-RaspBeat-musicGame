@@ -37,7 +37,7 @@ class TitleScreen(ScreenBase):
         ui = CONFIG.UI
         title = self.ctx.image(CONFIG.PATHS.TITLE_IMG)
         if title:
-            blit(fb, title, *ui.TITLE_IMG_POS, transparent=True)
+            blit(fb, title, *ui.TITLE_IMG_POS)
 
         # Press Any Key：周期 200ms，显示 50ms，隐藏 150ms
         now = self._entered_ms or 0
@@ -46,4 +46,4 @@ class TitleScreen(ScreenBase):
         if (now % period) < on:
             press = self.ctx.image(CONFIG.PATHS.PRESS_ANY_KEY)
             if press:
-                blit(fb, press, *ui.PRESS_ANY_KEY_POS, transparent=True)
+                blit(fb, press, *ui.PRESS_ANY_KEY_POS)

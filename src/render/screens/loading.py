@@ -25,10 +25,10 @@ class LoadingScreen(ScreenBase):
         ui = CONFIG.UI
         img = self.ctx.image(CONFIG.PATHS.LOAD_IMG)
         if img:
-            blit(fb, img, *ui.LOADING_TITLE_POS, transparent=True)
+            blit(fb, img, *ui.LOADING_TITLE_POS)
         bar = self.ctx.image(CONFIG.PATHS.LOAD_BAR)
         if bar:
-            blit(fb, bar, *ui.LOADBAR_FRAME_POS, transparent=False)
+            blit(fb, bar, *ui.LOADBAR_FRAME_POS)
 
         progress = getattr(self.app, "load_progress", 0.0) if self.app else 0.0
         progress = max(0.0, min(1.0, progress))

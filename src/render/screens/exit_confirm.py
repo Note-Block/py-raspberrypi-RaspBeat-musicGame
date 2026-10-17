@@ -43,7 +43,7 @@ class ExitConfirmScreen(ScreenBase):
         ui = CONFIG.UI
         title = self.ctx.image(CONFIG.PATHS.EXIT_TITLE)
         if title:
-            blit(fb, title, *ui.EXIT_TITLE_POS, transparent=True)
+            blit(fb, title, *ui.EXIT_TITLE_POS)
         press = self.ctx.image(CONFIG.PATHS.EXIT_PRESS_KEY)
         if press:
-            blit(fb, press, *ui.EXIT_PRESS_KEY_POS, transparent=True)
+            blit(fb, press, *ui.EXIT_PRESS_KEY_POS)

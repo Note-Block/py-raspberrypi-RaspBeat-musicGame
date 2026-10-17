@@ -76,7 +76,7 @@ class GameplayScreen(ScreenBase):
         ui = CONFIG.UI
         img = self.ctx.image(CONFIG.PATHS.GAME_HEALTH)
         if img:
-            blit(fb, img, *ui.GAME_HEALTH_FRAME_POS, transparent=False)
+            blit(fb, img, *ui.GAME_HEALTH_FRAME_POS)
         # 填充 (2,62)-(49,63)：宽 48，health 0~100
         fill_px = int(round(48 * health / 100.0))
         if fill_px > 0:
@@ -85,19 +85,18 @@ class GameplayScreen(ScreenBase):
     def _render_progress(self, fb: Framebuffer, snap) -> None:
         ui = CONFIG.UI
         img = self.ctx.image(CONFIG.PATHS.GAME_SONG_TIME)
-        pos = self._top_right_ref(*ui.GAME_SONG_TIME_FRAME_TOP_RIGHT)
         if img:
-            # 进度条框右上角对齐屏幕右上角
-            blit(fb, img, pos[0] - img.width + 1, pos[1] - img.height + 1, transparent=False)
+            # 进度条外框，左下角 (74,61)
+            blit(fb, img, *ui.GAME_SONG_TIME_FRAME_POS)
         if snap.song_total_tick > 0:
             ratio = max(0.0, min(1.0, snap.song_time_tick / snap.song_total_tick))
-            # 填充条（实心）：从框左上角向右
-            width = 124
+            x0, y0 = ui.GAME_SONG_TIME_FILL_100_P1  # (80,62)
+            x1, y1 = ui.GAME_SONG_TIME_FILL_100_P2  # (127,63)
+            width = x1 - x0 + 1  # 48
             fill_px = int(round(width * ratio))
             if fill_px > 0:
-                x0 = pos[0] - img.width + 2 if img else 2
-                y_top = pos[1] - 1 if img else 63
-                rect(fb, x0, y_top - 1, x0 + fill_px - 1, y_top - 1, 1)
+                # 实心填充，画在外框之上；0% 时厚度为 0
+                rect(fb, x0, y0, x0 + fill_px - 1, y1, 1)
 
     def _render_judgments(self, fb: Framebuffer, snap, now: int) -> None:
         ui = CONFIG.UI

@@ -51,11 +51,11 @@ class PauseScreen(ScreenBase):
         line(fb, 1, ui.PAUSE_DIVIDER_Y, 128, ui.PAUSE_DIVIDER_Y, 0)
         title = self.ctx.image(CONFIG.PATHS.PAUSE_TITLE)
         if title:
-            blit(fb, title, *ui.PAUSE_TITLE_POS, transparent=True)
+            blit(fb, title, *ui.PAUSE_TITLE_POS)
         option = self.ctx.image(CONFIG.PATHS.PAUSE_OPTION)
         if option:
-            blit(fb, option, *ui.PAUSE_OPTION_POS, transparent=True)
+            blit(fb, option, *ui.PAUSE_OPTION_POS)
         arrow = self.ctx.image(CONFIG.PATHS.PAUSE_CHECK_ARROW)
         if arrow:
             pos = ui.PAUSE_ARROW_POS[OPTIONS[self.index]]
-            blit(fb, arrow, *pos, transparent=True)
+            blit(fb, arrow, *pos)

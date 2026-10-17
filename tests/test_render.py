@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from render.framebuffer import Framebuffer, logical_to_fb
-from render.image import Bitmap, blit, nearest_scale
+from render.image import TRANSPARENT, WHITE, Bitmap, blit, nearest_scale
 from render.marquee import Marquee
 from render.primitives import fill_polygon, fill_rect_checker, line, rect
 
@@ -61,12 +61,12 @@ def test_fill_polygon_quad():
 
 def test_nearest_scale():
     src = Bitmap(2, 2)
-    src.set(0, 0, 1)
+    src.set(0, 0, WHITE)
     out = nearest_scale(src, 4, 4)
     assert out.width == 4 and out.height == 4
     # 最近邻：每个源像素放大成 2x2
-    assert out.get(0, 0) == 1 and out.get(1, 0) == 1 and out.get(0, 1) == 1 and out.get(1, 1) == 1
-    assert out.get(2, 0) == 0
+    assert out.get(0, 0) == WHITE and out.get(1, 0) == WHITE and out.get(0, 1) == WHITE and out.get(1, 1) == WHITE
+    assert out.get(2, 0) == TRANSPARENT
 
 
 def test_blit_bottom_left_anchor():
@@ -74,8 +74,8 @@ def test_blit_bottom_left_anchor():
     bmp = Bitmap(2, 3)
     for y in range(3):
         for x in range(2):
-            bmp.set(x, y, 1)
-    blit(fb, bmp, 1, 1, transparent=False)
+            bmp.set(x, y, WHITE)
+    blit(fb, bmp, 1, 1)
     # 位图左下角 (0,2) 对应逻辑 (1,1)
     assert fb.get_pixel(1, 1) == 1
     assert fb.get_pixel(2, 3) == 1  # 右上角
