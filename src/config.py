@@ -84,6 +84,9 @@ class _Midi:
     # 长键判定阈值：谱面通道中位时长 >= 该值 -> 长键通道
     CHART_LONG_MIN_MS = 120.0
     DEFAULT_TEMPO_US = 500000          # MIDI 标准默认 120 BPM
+    # FL Studio 导出的 MIDI 比标准低 8 度，音乐音符统一上移 12 个半音补偿
+    # （仅作用于音乐音符；谱面音符 10/11/12/13 不受影响）
+    OCTAVE_SHIFT = 12
 
 
 class _Render:

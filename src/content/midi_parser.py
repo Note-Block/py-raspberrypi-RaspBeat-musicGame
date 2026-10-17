@@ -92,6 +92,7 @@ def parse_midi(path: Path) -> MidiParseResult:
 
     result = MidiParseResult(tempo_map=tempo_map)
     chart_pitches = CONFIG.MIDI.CHART_NOTE_PITCHES
+    shift = CONFIG.MIDI.OCTAVE_SHIFT
     for rn in raw_notes:
         if rn.pitch in chart_pitches:
             result.chart_notes_raw.append(rn)
@@ -99,7 +100,7 @@ def parse_midi(path: Path) -> MidiParseResult:
             result.music_notes.append(MusicNote(
                 start_time=ms_to_tick(tempo_map.tick_to_ms(rn.start_tick)),
                 end_time=ms_to_tick(tempo_map.tick_to_ms(rn.end_tick)),
-                midi_note=rn.pitch,
+                midi_note=min(rn.pitch + shift, 127),  # FL 导出低 8 度，上移补偿
                 track_index=rn.track_index,
                 channel=rn.channel,
                 source_index=rn.source_index,
