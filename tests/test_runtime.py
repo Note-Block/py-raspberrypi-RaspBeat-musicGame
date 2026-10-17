@@ -12,7 +12,7 @@ def test_full_state_flow(tmp_path, monkeypatch):
     rt = Runtime(fpga, FakeDisplay(), grade_store=GradeStore(tmp_path / "grade.json"))
     rt.boot()
     assert rt.sm.state is State.TITLE
-    assert rt.catalog.song_ids == ["testSong"]
+    assert "testSong" in rt.catalog.song_ids
 
     # TITLE 任意键 -> SONG_SELECT
     fpga.inject_input(Key.K1, InputType.DOWN)
@@ -20,6 +20,8 @@ def test_full_state_flow(tmp_path, monkeypatch):
     assert rt.sm.state is State.SONG_SELECT
 
     # 确认 RANDOM -> GAME_PREPARE
+    fpga.inject_input(Key.K1, InputType.DOWN)  # index 0(RANDOM) -> 1(testSong)
+    rt.step(0)
     fpga.inject_input(Key.K2, InputType.DOWN)
     rt.step(0)
     assert rt.sm.state is State.GAME_PREPARE

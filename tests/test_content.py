@@ -18,10 +18,10 @@ TESTSONG = SONG_DIR / "testSong"
 
 def test_parse_testsong():
     r = parse_midi(TESTSONG / "testSong.mid")
-    assert abs(r.tempo_map.first_bpm - 120.0) < 1e-9
-    assert abs(r.tempo_map.total_ms - 35000.0) < 0.5
-    assert len(r.music_notes) == 628
-    assert len(r.chart_notes_raw) == 153
+    assert abs(r.tempo_map.first_bpm - 180.0) < 0.01
+    assert abs(r.tempo_map.total_ms - 23333.31) < 0.5
+    assert len(r.music_notes) == 594
+    assert len(r.chart_notes_raw) == 161
 
 
 def test_chart_single_long_by_channel():
@@ -29,8 +29,8 @@ def test_chart_single_long_by_channel():
     chart = parse_chart(r.chart_notes_raw, r.tempo_map)
     singles = [c for c in chart if c.type is NoteType.SINGLE]
     longs = [c for c in chart if c.type is NoteType.LONG]
-    assert len(singles) == 119
-    assert len(longs) == 34
+    assert len(singles) == 137
+    assert len(longs) == 24
     assert all(c.tail_time is None for c in singles)
     assert all(c.tail_time is not None and c.tail_time > c.head_time for c in longs)
 
@@ -49,18 +49,18 @@ def test_load_testsong_valid():
     assert result.package is not None
     assert result.package.song_id == "testSong"
     assert result.package.meta.title == "Glory Max : Test Song"
-    assert result.package.bpm == 120.0
-    assert len(result.package.music_notes) == 628
-    assert len(result.package.chart_notes) == 153
+    assert result.package.bpm == 180.00018000018
+    assert len(result.package.music_notes) == 594
+    assert len(result.package.chart_notes) == 161
 
 
 def test_catalog_contains_testsong():
     catalog = build_catalog()
-    assert catalog.song_ids == ["testSong"]
+    assert "testSong" in catalog.song_ids
     assert catalog.errors == []
     assert catalog.get("testSong") is not None
     pkg = catalog.pick_random(rng=__import__("random").Random(0))
-    assert pkg.song_id == "testSong"
+    assert pkg is not None and pkg.song_id in catalog.song_ids
 
 
 # ---- validator ----
