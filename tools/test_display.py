@@ -130,13 +130,31 @@ def run_pause(ctx: RenderContext, display, fb: Framebuffer) -> None:
 
 
 def run_menu(ctx: RenderContext, display, fb: Framebuffer) -> None:
+    import random
+
     catalog, grade_store = load_catalog()
+    # 历史成绩随机，展示列表项完整信息
+    for sid in catalog.song_ids:
+        grade_store.data[sid] = {
+            "best_score": random.randint(0, 1000),
+            "best_status": random.choice(["P", "F", "C", "L"]),
+            "best_grade": random.choice(["S", "A", "B", "C", "D"]),
+        }
     app = _MockApp(catalog, grade_store)
     screen = SongSelectScreen(ctx, app)
     screen.index = min(1, len(screen.entries) - 1)  # 第一个真实歌曲，跳过 RANDOM
-    screen.render(fb)
-    display.write(fb)
-    print(f"歌曲选择界面：选中 {screen.entries[screen.index]}")
+    screen.enter()
+    print(f"歌曲选择界面：选中 {screen.entries[screen.index]}，文字滚动展示中，Ctrl+C 退出")
+    t0 = time.monotonic()
+    try:
+        while True:
+            now_ms = int((time.monotonic() - t0) * 1000)
+            screen.update(now_ms)
+            screen.render(fb)
+            display.write(fb)
+            time.sleep(0.03)
+    except KeyboardInterrupt:
+        print("已退出")
 
 
 def run_game(ctx: RenderContext, display, fb: Framebuffer, song_id: str, health: int, time_pct: int) -> None:

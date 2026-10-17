@@ -9,7 +9,8 @@ from content.models import InputType, State
 from render.framebuffer import Framebuffer
 from render.image import blit
 from render.primitives import fill_rect_checker, line
-from render.text_layout import draw_text, draw_text_rotated_cw
+from render.marquee import Marquee
+from render.text_layout import draw_text, draw_text_rotated_cw_top_left
 from .base import ScreenBase
 from .util import format_score4
 
@@ -58,13 +59,13 @@ class ResultScreen(ScreenBase):
             blit(fb, cover, *ui.RESULT_COVER_POS)
 
         meta = self._meta()
-        draw_text(fb, meta.get("title", "")[:ui.RESULT_TITLE_MAX_CHARS],
-                  self.ctx.font_3x4, *ui.RESULT_TITLE_POS)
+        title = Marquee(meta.get("title", ""), ui.RESULT_TITLE_MAX_CHARS).visible(self._now_ms)
+        draw_text(fb, title, self.ctx.font_3x4, *ui.RESULT_TITLE_POS)
         draw_text(fb, "Art:" + meta.get("artist", "")[:9], self.ctx.font_3x4, *ui.RESULT_ARTIST_POS)
         draw_text(fb, "BPM:" + str(int(round(meta.get("bpm", 120))))[:5],
                   self.ctx.font_3x4, *ui.RESULT_BPM_POS)
-        draw_text_rotated_cw(fb, "Map:" + meta.get("chart_author", "")[:9],
-                             self.ctx.font_3x4, *ui.RESULT_CHART_AUTHOR_POS)
+        draw_text_rotated_cw_top_left(fb, "Map:" + meta.get("chart_author", "")[:9],
+                                      self.ctx.font_3x4, *ui.RESULT_CHART_AUTHOR_POS)
 
         # Grade / Score / Status
         draw_text(fb, result.grade.value, self.ctx.font_score_big, *ui.RESULT_GRADE_POS)

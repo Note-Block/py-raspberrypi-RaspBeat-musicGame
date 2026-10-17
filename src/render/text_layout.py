@@ -59,3 +59,11 @@ def draw_text_rotated_cw(fb: Framebuffer, text: str, font: Font, x: int, y: int)
     bmp = render_text_bitmap(text, font)
     rotated = bmp.rotated_cw()
     blit(fb, rotated, x, y)
+
+
+def draw_text_rotated_cw_top_left(fb: Framebuffer, text: str, font: Font, x: int, y: int) -> None:
+    """顺时针旋转 90° 的文本，旋转后的左上角位于 (x,y)。"""
+    bmp = render_text_bitmap(text, font)
+    rotated = bmp.rotated_cw()
+    # blit 以左下角为锚点；左上角 y = blit_y + height - 1
+    blit(fb, rotated, x, y - rotated.height + 1)

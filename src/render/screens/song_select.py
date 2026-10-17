@@ -11,7 +11,7 @@ from render.framebuffer import Framebuffer
 from render.image import blit
 from render.marquee import Marquee
 from render.primitives import rect_frame
-from render.text_layout import draw_text, draw_text_rotated_cw, draw_text_top_right
+from render.text_layout import draw_text, draw_text_rotated_cw_top_left, draw_text_top_right
 from .base import ScreenBase
 from .util import format_score4
 
@@ -103,10 +103,10 @@ class SongSelectScreen(ScreenBase):
                   self.ctx.font_3x4, *ui.SELECT_SONG_NAME_POS)
         draw_text(fb, "Art:" + (meta.get("artist", "")[:ui.SELECT_ARTIST_MAX_CHARS]),
                   self.ctx.font_3x4, *ui.SELECT_ARTIST_POS)
-        draw_text_rotated_cw(fb, "Map:" + meta.get("chart_author", "")[:ui.SELECT_CHART_AUTHOR_MAX_CHARS],
-                             self.ctx.font_3x4, *ui.SELECT_CHART_AUTHOR_POS)
-        draw_text_rotated_cw(fb, "BPM:" + str(int(round(meta.get("bpm", 120))))[:ui.SELECT_BPM_MAX_CHARS],
-                             self.ctx.font_3x4, *ui.SELECT_BPM_POS)
+        draw_text_rotated_cw_top_left(fb, "Map:" + meta.get("chart_author", "")[:ui.SELECT_CHART_AUTHOR_MAX_CHARS],
+                                      self.ctx.font_3x4, *ui.SELECT_CHART_AUTHOR_POS)
+        draw_text_rotated_cw_top_left(fb, "BPM:" + str(int(round(meta.get("bpm", 120))))[:ui.SELECT_BPM_MAX_CHARS],
+                                      self.ctx.font_3x4, *ui.SELECT_BPM_POS)
 
         self._render_list(fb, now)
 
@@ -142,18 +142,18 @@ class SongSelectScreen(ScreenBase):
         visible = ui.SELECT_LIST_VISIBLE  # 8
         center = ui.SELECT_LIST_CURRENT_INDEX  # 4
         # 屏幕右上角参考 (1,1)：列表占右半 64x64
-        # 栏从屏幕顶部向下：bar i 的顶部 y = 64 - i*8
+        # 每栏高 9px（含上下边框），相邻栏间隔 8px，边框重叠 1px，8 栏共占满 64px
         for slot in range(visible):
             entry_idx = self.index - center + slot
             if entry_idx < 0 or entry_idx >= n:
                 continue
-            bar_bottom_y = 64 - slot * 8 - 8 + 1  # 每栏高 8px（1-based 左下角）
+            bar_bottom_y = 64 - slot * 8 - 8 + 1  # 栏左下角（1-based）
             bar_left_x = 128 - ui.SELECT_LIST_BAR_W + 1
             if slot == center:
                 bar_left_x -= ui.SELECT_LIST_CURRENT_OFFSET_X
-            # 边框
+            # 边框：高 9px（bar_bottom_y .. bar_bottom_y+8），相邻栏共享边框线
             rect_frame(fb, bar_left_x, bar_bottom_y, bar_left_x + ui.SELECT_LIST_BAR_W - 1,
-                       bar_bottom_y + 7, 1)
+                       bar_bottom_y + 8, 1)
             self._render_item(fb, entry_idx, bar_left_x, bar_bottom_y, now_ms)
 
     def _render_item(self, fb: Framebuffer, entry_idx: int, bx: int, by: int, now_ms: int) -> None:
