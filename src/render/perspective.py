@@ -75,13 +75,19 @@ def thickness_px(s: float) -> float:
 
 
 def project_single(lane: int, target_tick: int, current_tick: int) -> List[Point]:
-    """单键四边形（判定边为底边）。返回 (bl, br, tr, tl)。"""
+    """单键四边形（判定边为底边，透视梯形）。返回 (bl, br, tr, tl)。
+
+    底边 = 判定边（s 处），顶边 = s - thickness_s 处；两边分别用各自 y 的轨道边界，
+    因此顶边更窄、靠近消失点，形成透视梯形。
+    """
     s = s_for_time(target_tick, current_tick)
     y = y_for_s(s)
+    th_px = thickness_px(s)
+    s_top = s - th_px / 63.0
+    y_top = y_for_s(s_top)
     left, right = lane_x(lane, y)
-    th = thickness_px(s)
-    y_top = y + th
-    return [(left, y), (right, y), (right, y_top), (left, y_top)]
+    left_top, right_top = lane_x(lane, y_top)
+    return [(left, y), (right, y), (right_top, y_top), (left_top, y_top)]
 
 
 def project_long(lane: int, head_tick: int, tail_tick: int, current_tick: int) -> List[Point]:

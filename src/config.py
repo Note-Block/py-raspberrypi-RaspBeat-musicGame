@@ -42,6 +42,7 @@ class _Timing:
     PREPARE_MS = 3000
     NOTE_ADVANCE_MS = 600
     SONG_END_DELAY_MS = 3000
+    START_DELAY_MS = 2000           # 关卡开始后静默时长（音乐与谱面整体后移）
 
     TITLE_FLASH_PERIOD_MS = 500
     TITLE_FLASH_ON_MS = 300
@@ -181,7 +182,7 @@ class _Ui:
     PAUSE_BG_P1 = (1, 54)
     PAUSE_BG_P2 = (128, 10)
     PAUSE_DIVIDER_Y = 38
-    PAUSE_TITLE_POS = (47, 44)
+    PAUSE_TITLE_POS = (48, 44)
     PAUSE_OPTION_POS = (44, 16)
     PAUSE_ARROW_POS = {"CONTINUE": (35, 30), "REPLAY": (35, 23), "BACK_TO_MENU": (35, 16)}
 

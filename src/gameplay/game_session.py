@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
 from config import CONFIG, ms_to_tick
@@ -31,11 +32,31 @@ class GameSession:
     PAUSE = "PAUSE"
     ENDED = "ENDED"
 
-    def __init__(self, package: SongPackage, fpga: FpgaLink, clock: GameClock) -> None:
+    def __init__(self, package: SongPackage, fpga: FpgaLink, clock: GameClock,
+                 autoplay: bool = False, start_delay_ms: int = 0) -> None:
         self.package = package
         self.fpga = fpga
         self.clock = clock
-        units = build_units(list(package.chart_notes))
+        self.autoplay = autoplay
+        delay_tick = ms_to_tick(start_delay_ms)
+
+        # 开始前静默 delay_tick：音乐与谱面整体后移，玩家先看到空轨道准备
+        if delay_tick:
+            self.chart_notes = [
+                replace(n, head_time=n.head_time + delay_tick,
+                        tail_time=(n.tail_time + delay_tick) if n.tail_time is not None else None)
+                for n in package.chart_notes
+            ]
+            music_notes = [
+                replace(n, start_time=n.start_time + delay_tick,
+                        end_time=n.end_time + delay_tick)
+                for n in package.music_notes
+            ]
+        else:
+            self.chart_notes = list(package.chart_notes)
+            music_notes = list(package.music_notes)
+
+        units = build_units(self.chart_notes)
         self.matcher = InputMatcher(units)
         self.health = Health()
         self.combo = Combo()
@@ -44,14 +65,14 @@ class GameSession:
         self.far = 0
         self.lost = 0
         self.score_weight = 0
-        self.audio_events = allocate_voices(list(package.music_notes))
+        self.audio_events = allocate_voices(music_notes)
         self.scheduler = AudioScheduler(fpga, self.audio_events)
         self.state = self.PREPARE
         self.health_history: List[Tuple[int, int]] = [(0, CONFIG.JUDGE.START_HEALTH)]
         self._last_health_second = 0
         self.judgments: Dict[int, JudgmentDisplay] = {}
-        self.note_by_id: Dict[int, ChartNote] = {n.note_id: n for n in package.chart_notes}
-        self.song_total_tick = ms_to_tick(package.total_ms)
+        self.note_by_id: Dict[int, ChartNote] = {n.note_id: n for n in self.chart_notes}
+        self.song_total_tick = ms_to_tick(package.total_ms) + delay_tick
         self._end_delay_start_tick: Optional[int] = None
         self.result: Optional[GameResult] = None
         self._prepare_start_ms: Optional[int] = None
@@ -107,10 +128,14 @@ class GameSession:
         self.clock.set_game_tick(status.game_tick)
         now = status.game_tick
 
-        for event in sorted(events, key=lambda e: (e.game_tick, e.sequence)):
-            self.process_input(event)
+        if self.autoplay:
+            # 自动演奏：所有 Key 在到达 target 时自动 PURE（不读按键、不做判定/扣血）
+            self._auto_play(now)
+        else:
+            for event in sorted(events, key=lambda e: (e.game_tick, e.sequence)):
+                self.process_input(event)
+            self._auto_lost(now)
 
-        self._auto_lost(now)
         self._sample_health(now)
         self.scheduler.update(now, status)
 
@@ -123,6 +148,24 @@ class GameSession:
             if now - self._end_delay_start_tick >= ms_to_tick(CONFIG.TIMING.SONG_END_DELAY_MS):
                 self.state = self.ENDED
                 self.fpga.stop_game()
+
+    def _auto_play(self, now: int) -> None:
+        """自动演奏：所有已到 target 的 Head/单键和 Tail 立即判 PURE。"""
+        for lane in range(1, 5):
+            # Head / 单键：按 target 顺序逐个自动 PURE
+            while True:
+                heads = self.matcher.pending_heads(lane)
+                if not heads or heads[0].judgment_state is not None:
+                    break
+                head = heads[0]
+                if head.target_time <= now:
+                    self._apply_head_result(head, JudgmentType.PURE, head.target_time)
+                else:
+                    break
+            # Tail：HOLDING 中的长键到 tail 时间自动 PURE
+            tail = self.matcher.active_tail(lane)
+            if tail is not None and tail.judgment_state is None and tail.target_time <= now:
+                self._apply_tail_result(tail, JudgmentType.PURE)
 
     # ---- 输入判定 ----
 
@@ -246,7 +289,7 @@ class GameSession:
                 note_id=n.note_id, lane=n.lane, note_type=n.type,
                 head_time=n.head_time, tail_time=n.tail_time, visual_state=n.visual_state,
             )
-            for n in self.package.chart_notes
+            for n in self.chart_notes
         )
         judgments = tuple(
             j for j in self.judgments.values() if j.expire_time > now
