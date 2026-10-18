@@ -68,8 +68,9 @@ class GameplayScreen(ScreenBase):
         draw_text(fb, format_score4(snap.score), self.ctx.font_3x4, *ui.GAME_SCORE_POS)
         draw_text(fb, format_combo(snap.combo), self.ctx.font_3x4, *ui.GAME_COMBO_POS)
 
-        # 歌曲时长（右上角参考系）
-        elapsed = format_mmss(now)
+        # 歌曲时长（右上角参考系）。elapsed 限制在总长内：
+        # 歌曲结束后有 SONG_END_DELAY 等待，game_tick 会超过总长导致显示 42/39
+        elapsed = format_mmss(min(now, snap.song_total_tick))
         total = format_mmss(snap.song_total_tick)
         time_pos = self._top_right_ref(*ui.GAME_SONG_TIME_POS)
         draw_text_top_right(fb, f"{elapsed}/{total}", self.ctx.font_3x4, *time_pos)
