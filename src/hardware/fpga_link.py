@@ -196,7 +196,13 @@ class SpiFpgaLink(FpgaLink):
         self._rx += self._xfer(pkt)
 
     def _extract_packets(self):
-        """从接收缓冲中提取完整返回包。"""
+        """从接收缓冲中提取完整返回包。
+
+        FPGA 从机每个 N 字节事务会多 pop 1 个字节，跨事务边界的包因此损坏；
+        损坏包的长度字段可能是垃圾值（巨大），若等待其"完整"会永久卡住。
+        因此：长度字段异常（>64）视为假 MAGIC，跳过 1 字节继续扫描；
+        CRC 失败的完整包直接丢弃并继续。
+        """
         packets = []
         while True:
             idx = self._rx.find(self.MAGIC)
@@ -207,6 +213,11 @@ class SpiFpgaLink(FpgaLink):
             if len(self._rx) < 13:
                 break
             length = struct.unpack("<H", self._rx[5:7])[0]
+            if length > 64:
+                # 假 MAGIC（流被丢字节破坏）：当前所有返回包 payload <= 14，
+                # 异常长度跳过 1 字节重新扫描
+                self._rx = self._rx[1:]
+                continue
             total = 13 + length
             if len(self._rx) < total:
                 break
@@ -297,10 +308,15 @@ class SpiFpgaLink(FpgaLink):
         """
         # 1) 先读已生成的输入事件（单次大事务，保证每个包完整）
         packets = self._drain(64)
-        # 2) 请求时间状态，并循环 drain 直到拿到 TIME_REQ 之后的新 TIME_STATUS
+        # 2) 请求时间状态。
+        #    FPGA 从机特性：每个 N 字节 SPI 事务会多 pop 1 个字节（该字节永远不会
+        #    发到主机），跨事务边界的包会因此损坏。TIME_STATUS 若正好跨边界就丢了；
+        #    所以循环 drain，未拿到 TIME_STATUS 时重新请求（新状态位置不同，
+        #    通常能避开边界），直到拿到为止（截止时间兜底）。
         self._send_packet(TIME_REQ)
         deadline = time.time() + 0.02  # 20ms 上限兜底
         status_pkt = None
+        retries = 0
         while True:
             new_packets = self._drain(32)
             packets += new_packets
@@ -309,6 +325,9 @@ class SpiFpgaLink(FpgaLink):
                     status_pkt = p  # 取最后一个（最新）
             if status_pkt is not None or time.time() >= deadline:
                 break
+            if retries < 8:
+                self._send_packet(TIME_REQ)  # 重新请求新 TIME_STATUS
+                retries += 1
             time.sleep(0.0001)  # 等待 FPGA 响应生成（约 20us）
         if status_pkt is None:
             # 兜底：没拿到新状态时，使用本次累积中最新的 TIME_STATUS（绝不返回 0）
