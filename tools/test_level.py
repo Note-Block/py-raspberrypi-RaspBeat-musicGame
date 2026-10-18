@@ -4,16 +4,18 @@
 用法：
     python3 tools/test_level.py -play A -song testSong
     python3 tools/test_level.py -play B -Silence -song YozakuraKaidou
-    python3 tools/test_level.py --fake          # 无硬件模拟（Windows 本机）
+    python3 tools/test_level.py -play C          # 无自动演奏，真实按键
+    python3 tools/test_level.py --fake           # 无硬件模拟（Windows 本机）
 
 参数：
     -play A             全部击中（全 PURE 自动演奏）
-    -play B             模拟人：按键带 ±150ms 随机偏移，走真实判定窗口
+    -play B             模拟人：按键带随机偏移（默认 ±120ms），走真实判定窗口
+    -play C             无自动演奏，按真实 K1~K5 输入判定
     -Silence            静音播放（不发送音频事件给蜂鸣器）
     -song <song_id>     选择关卡（song/<song_id>/），默认 testSong
     --fake              使用 FakeFpgaLink/FakeDisplay（无硬件环境）
     --debug             每 1s 打印 game_tick/进度
-    --no-autoplay       关闭自动演奏，按真实 K1~K5 输入判定（开发中）
+    --no-autoplay       等价于 -play C（兼容旧用法）
 """
 from __future__ import annotations
 
@@ -32,8 +34,8 @@ from render.framebuffer import Framebuffer  # noqa: E402
 from render.screens.base import RenderContext  # noqa: E402
 from render.screens.gameplay import GameplayScreen  # noqa: E402
 
-PLAY_MODES = {"A": "全 PURE 自动演奏", "B": "模拟人（±150ms 随机偏移）", "NONE": "真实按键判定"}
-JITTER_MS = {"A": 0, "B": 150, "NONE": 0}
+PLAY_MODES = {"A": "全 PURE 自动演奏", "B": "模拟人（±120ms 随机偏移）", "C": "无自动演奏（真实按键）"}
+JITTER_MS = {"A": 0, "B": 120, "C": 0}
 
 
 class _PlayApp:
@@ -66,7 +68,7 @@ def parse_args(argv):
             song_id = argv[i + 1]
             i += 1
         elif a == "--no-autoplay":
-            play_mode = "NONE"
+            play_mode = "C"
         elif not a.startswith("-"):
             song_id = a
         i += 1
@@ -76,7 +78,7 @@ def parse_args(argv):
 def main(argv) -> int:
     song_id, use_fake, play_mode, silence, debug = parse_args(argv)
     if play_mode not in PLAY_MODES:
-        print(f"未知 -play 模式 {play_mode}（支持 A/B）")
+        print(f"未知 -play 模式 {play_mode}（支持 A/B/C）")
         return 2
 
     result = load_song(song_id)

@@ -40,7 +40,7 @@ class _Timing:
     TICKS_PER_SEC = 10000
 
     PREPARE_MS = 3000
-    NOTE_ADVANCE_MS = 600
+    NOTE_ADVANCE_MS = 800
     SONG_END_DELAY_MS = 3000
     START_DELAY_MS = 1000           # 关卡开始后静默时长（音乐与谱面整体后移）
 
@@ -67,7 +67,7 @@ class _Judge:
     FAR_WINDOW_MS = 100
     TOO_EARLY_IGNORE_MS = 150
 
-    START_HEALTH = 70
+    START_HEALTH = 50
     PURE_HEALTH = 2
     FAR_HEALTH = 1
     LOST_HEALTH = -10

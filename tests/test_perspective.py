@@ -1,7 +1,7 @@
 """Milestone 12 测试：透视几何。"""
 import math
 
-from config import ms_to_tick
+from config import CONFIG, ms_to_tick
 from render import perspective as P
 from render.framebuffer import Framebuffer
 
@@ -36,7 +36,7 @@ def test_s_to_y():
 
 def test_s_for_time_target_and_spawn():
     target = ms_to_tick(2000)
-    spawn = target - ms_to_tick(600)
+    spawn = target - ms_to_tick(CONFIG.TIMING.NOTE_ADVANCE_MS)
     assert abs(P.s_for_time(target, spawn)) < 1e-9        # spawn -> s=0
     assert abs(P.s_for_time(target, target) - P.S_JUDGE) < 1e-9  # target -> s_judge
     # 越过 target 后继续下落（LOST 连续离屏）
@@ -66,7 +66,7 @@ def test_project_single_at_target():
 
 def test_project_single_at_spawn():
     target = ms_to_tick(2000)
-    spawn = target - ms_to_tick(600)
+    spawn = target - ms_to_tick(CONFIG.TIMING.NOTE_ADVANCE_MS)
     quad = P.project_single(1, target, spawn)
     bl = quad[0]
     assert abs(bl[1] - 64) < 1e-6  # 消失点在屏幕顶

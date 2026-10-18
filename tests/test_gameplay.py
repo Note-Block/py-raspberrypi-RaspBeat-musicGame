@@ -1,5 +1,5 @@
 """Milestone 04 测试：判定核心（judge / input_matcher / health / score / combo / grade / status）。"""
-from config import ms_to_tick
+from config import CONFIG, ms_to_tick
 from content.models import ChartNote, InputEvent, InputType, JudgmentKind, JudgmentType, Key, NoteType
 from gameplay.combo import Combo
 from gameplay.grade import compare_grade, grade_for_score, Grade
@@ -104,11 +104,11 @@ def test_matcher_up_without_holding_ignored():
 
 def test_health():
     h = Health()
-    assert h.value == 70
+    assert h.value == CONFIG.JUDGE.START_HEALTH
     h.apply(JudgmentType.PURE)
-    assert h.value == 72
+    assert h.value == CONFIG.JUDGE.START_HEALTH + 2
     h.apply(JudgmentType.FAR)
-    assert h.value == 73
+    assert h.value == CONFIG.JUDGE.START_HEALTH + 2 + CONFIG.JUDGE.FAR_HEALTH
     for _ in range(10):
         h.apply(JudgmentType.LOST)
     assert h.value == 0  # 下限 0

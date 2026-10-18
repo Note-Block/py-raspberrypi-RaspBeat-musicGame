@@ -37,7 +37,7 @@ def test_single_pure():
     fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000))
     sess.tick()
     assert sess.pure == 1
-    assert sess.health.value == 72
+    assert sess.health.value == 52  # 50 + 2
     assert sess.combo.current == 1
     result = sess.finish("2026-01-01T00:00:00")
     assert result.score == 1000
@@ -58,7 +58,7 @@ def test_single_auto_lost():
     fpga.advance(1110)  # +110ms 未按
     sess.tick()
     assert sess.lost == 1
-    assert sess.health.value == 60
+    assert sess.health.value == 40  # 50 - 10
 
 
 def test_long_head_tail_pure():
@@ -82,7 +82,7 @@ def test_long_head_lost_forces_tail_lost():
     fpga.advance(1110)  # Head 超过 +100ms
     sess.tick()
     assert sess.lost == 2  # Head LOST + Tail LOST
-    assert sess.health.value == 50  # 70 - 20
+    assert sess.health.value == 30  # 50 - 20
 
 
 def test_early_down_ignored():
