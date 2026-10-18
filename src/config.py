@@ -40,7 +40,7 @@ class _Timing:
     TICKS_PER_SEC = 10000
 
     PREPARE_MS = 3000
-    NOTE_ADVANCE_MS = 1200        # 下落速度，提前多少 ms
+    NOTE_ADVANCE_MS = 2000        # 下落速度，提前多少 ms
     SONG_END_DELAY_MS = 3000
     START_DELAY_MS = 1000           # 关卡开始后静默时长（音乐与谱面整体后移）
 
@@ -70,7 +70,7 @@ class _Judge:
     START_HEALTH = 60
     PURE_HEALTH = 2
     FAR_HEALTH = 1
-    LOST_HEALTH = -5
+    LOST_HEALTH = -10
     HEALTH_MIN = 0
     HEALTH_MAX = 100
 
@@ -115,7 +115,7 @@ class _Render:
     NOTE_LENGTH_AT_VANISH_PX = 1
     # 下落速度曲线（近快远慢）：LINEAR=匀速；QUADRATIC_IN=u²；CUBIC_IN=u³；
     # QUARTIC_IN=u⁴；QUINTIC_IN=u⁵；也可用 POWER_<n> 任意次幂（如 POWER_6）
-    NOTE_EASING = "CUBIC_IN"
+    NOTE_EASING = "POWER_7"
 
     # 判定显示字符串
     JUDGMENT_TEXT = {
