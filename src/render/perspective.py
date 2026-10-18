@@ -56,16 +56,36 @@ def y_for_s(s: float) -> float:
     return 64.0 - 63.0 * s
 
 
+def _ease(u: float) -> float:
+    """下落速度曲线 E(u)。u=0 出现（远）、u=1 判定线（近）。"""
+    mode = CONFIG.RENDER.NOTE_EASING
+    if mode == "LINEAR":
+        return u
+    if mode == "CUBIC_IN":
+        return u * u * u
+    return u * u  # QUADRATIC_IN（默认）
+
+
+def _ease_slope_at_1() -> float:
+    """E(u) 在 u=1 的导数，用于越过判定线后的线性延续（位置/速度连续）。"""
+    mode = CONFIG.RENDER.NOTE_EASING
+    if mode == "LINEAR":
+        return 1.0
+    if mode == "CUBIC_IN":
+        return 3.0
+    return 2.0
+
+
 def s_for_time(target_tick: int, current_tick: int) -> float:
-    """目标时间 -> 当前深度 s。target 前 u^2 加速，target 后线性延续。"""
+    """目标时间 -> 当前深度 s。target 前 E(u) 加速，target 后线性延续。"""
     spawn_tick = target_tick - ADVANCE_TICK
     u = (current_tick - spawn_tick) / ADVANCE_TICK
     if u <= 0:
         return 0.0
     if u <= 1.0:
-        return S_JUDGE * u * u
-    # 线性延续：在 target 处位置 s_judge、斜率 2*s_judge/ADVANCE_TICK 连续
-    slope = 2.0 * S_JUDGE / ADVANCE_TICK
+        return S_JUDGE * _ease(u)
+    # 线性延续：在 target 处位置 s_judge、斜率 E'(1)*s_judge/ADVANCE_TICK 连续
+    slope = S_JUDGE * _ease_slope_at_1() / ADVANCE_TICK
     return S_JUDGE + slope * (current_tick - target_tick)
 
 

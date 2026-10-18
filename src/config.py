@@ -113,6 +113,7 @@ class _Render:
 
     NOTE_LENGTH_AT_JUDGE_PX = 4     # 短键在判定线处的视觉厚度
     NOTE_LENGTH_AT_VANISH_PX = 1
+    # 下落速度曲线（近快远慢）：LINEAR=匀速；QUADRATIC_IN=u²；CUBIC_IN=u³（远处最慢、近处最快）
     NOTE_EASING = "QUADRATIC_IN"
 
     # 判定显示字符串
