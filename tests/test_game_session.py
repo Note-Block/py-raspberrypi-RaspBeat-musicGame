@@ -91,3 +91,64 @@ def test_early_down_ignored():
     fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(800))  # -200ms，过早忽略
     sess.tick()
     assert sess.pure == 0 and sess.lost == 0 and sess.far == 0
+
+
+def test_autoplay_jitter_play_b_full_run():
+    """模拟人（±150ms）：全曲跑完，P/F/L 混合且总和=判定单元数；血量归零不提前结束。"""
+    import random
+    from content.song_loader import load_song
+    pkg = load_song("testSong").package
+    random.seed(42)
+    fpga = FakeFpgaLink()
+    sess = GameSession(pkg, fpga, GameClock(), autoplay=True, start_delay_ms=0,
+                       autoplay_jitter_ms=150)
+    sess.prepare()
+    sess.start_playing()
+    t = 0
+    max_ms = int(pkg.total_ms) + 7000
+    while sess.state != GameSession.ENDED and t < max_ms:
+        fpga.advance(10)
+        sess.tick()
+        t += 10
+    assert sess.state == GameSession.ENDED
+    assert sess.pure + sess.far + sess.lost == sess.total_judgments
+    assert sess.pure > 0 and sess.far > 0 and sess.lost > 0  # 抖动产生混合判定
+    assert sess.health.value == 0  # 血量可归零但不提前结束
+
+
+def test_autoplay_mute_sends_no_audio():
+    """静音播放：游标推进但不发送音频事件。"""
+    from content.song_loader import load_song
+    pkg = load_song("testSong").package
+    fpga = FakeFpgaLink()
+    sess = GameSession(pkg, fpga, GameClock(), autoplay=True, start_delay_ms=0, mute=True)
+    sess.prepare()
+    sess.start_playing()
+    t = 0
+    max_ms = int(pkg.total_ms) + 7000
+    while sess.state != GameSession.ENDED and t < max_ms:
+        fpga.advance(10)
+        sess.tick()
+        t += 10
+    assert sess.state == GameSession.ENDED
+    assert fpga._audio_sent == []  # 静音：零发送
+
+
+def test_autoplay_mute_lookahead_cursor_advances():
+    """静音模式下调度游标仍推进（事件被消费丢弃，不阻塞循环）。"""
+    from content.song_loader import load_song
+    pkg = load_song("testSong").package
+    fpga = FakeFpgaLink()
+    sess = GameSession(pkg, fpga, GameClock(), autoplay=True, start_delay_ms=0, mute=True)
+    sess.prepare()
+    sess.start_playing()
+    assert sess.scheduler.cursor >= 0
+    # 推进过整个事件表：游标走完，无音频发送
+    total = len(sess.audio_events)
+    for _ in range(0, int(pkg.total_ms) + 8000, 10):
+        fpga.advance(10)
+        sess.tick()
+        if sess.state == GameSession.ENDED:
+            break
+    assert sess.scheduler.cursor == total
+    assert fpga._audio_sent == []

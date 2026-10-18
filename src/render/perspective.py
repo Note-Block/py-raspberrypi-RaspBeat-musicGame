@@ -70,8 +70,11 @@ def s_for_time(target_tick: int, current_tick: int) -> float:
 
 
 def thickness_px(s: float) -> float:
-    """单键视觉厚度（px）：消失点 1px -> 判定线 8px。"""
-    return 1.0 + 7.0 * min(max(s / S_JUDGE, 0.0), 1.0)
+    """单键视觉厚度（px）：消失点 VANISH_PX -> 判定线 JUDGE_PX 线性插值。"""
+    t = min(max(s / S_JUDGE, 0.0), 1.0)
+    return CONFIG.RENDER.NOTE_LENGTH_AT_VANISH_PX + (
+        CONFIG.RENDER.NOTE_LENGTH_AT_JUDGE_PX - CONFIG.RENDER.NOTE_LENGTH_AT_VANISH_PX
+    ) * t
 
 
 def project_single(lane: int, target_tick: int, current_tick: int) -> List[Point]:

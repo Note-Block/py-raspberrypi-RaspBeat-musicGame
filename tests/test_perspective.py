@@ -60,8 +60,8 @@ def test_project_single_at_target():
     left, right = P.lane_x(1, 10)
     assert abs(bl[0] - left) < 1e-6
     assert abs(br[0] - right) < 1e-6
-    # 厚度 8px
-    assert abs(tl[1] - 18) < 1e-6
+    # 厚度 4px（消失点 1px -> 判定线 4px）
+    assert abs(tl[1] - 14) < 1e-6
 
 
 def test_project_single_at_spawn():

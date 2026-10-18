@@ -15,8 +15,9 @@ from hardware.fpga_link import FpgaLink
 
 
 class AudioScheduler:
-    def __init__(self, fpga_link: FpgaLink, events: List[AudioEvent]) -> None:
+    def __init__(self, fpga_link: FpgaLink, events: List[AudioEvent], mute: bool = False) -> None:
         self.fpga = fpga_link
+        self.mute = mute
         self.events = sorted(events, key=lambda e: (e.target_time, e.sequence))
         self.cursor = 0
         self.high_tick = ms_to_tick(CONFIG.TIMING.AUDIO_LOOKAHEAD_HIGH_MS)
@@ -27,12 +28,12 @@ class AudioScheduler:
         self.fpga.clear_audio()
 
     def update(self, current_tick: int, status: FpgaStatus) -> None:
-        """低水位触发补充，发送到高水位。"""
+        """低水位触发补充，发送到高水位。静音模式只推进游标、不发送。"""
         if status.audio_horizon < current_tick + self.low_tick:
             high = current_tick + self.high_tick
             batch: List[AudioEvent] = []
             while self.cursor < len(self.events) and self.events[self.cursor].target_time <= high:
                 batch.append(self.events[self.cursor])
                 self.cursor += 1
-            if batch:
+            if batch and not self.mute:
                 self.fpga.send_audio_events(batch)

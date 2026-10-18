@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
-from content.models import Grade, JudgmentDisplay, NoteType, VisualState
+from content.models import Grade, JudgmentDisplay, LifeState, NoteType, VisualState
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,7 @@ class NoteRenderInfo:
     head_time: int
     tail_time: Optional[int]
     visual_state: VisualState
+    life_state: LifeState = LifeState.ACTIVE
 
 
 @dataclass(frozen=True)

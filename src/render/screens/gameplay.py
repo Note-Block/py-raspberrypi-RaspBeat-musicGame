@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Optional
 
 from config import CONFIG, ms_to_tick
-from content.models import JudgmentType, NoteType, VisualState
+from content.models import JudgmentType, LifeState, NoteType, VisualState
 from render import perspective as P
 from render.framebuffer import Framebuffer
 from render.image import blit
@@ -14,6 +14,23 @@ from .base import ScreenBase
 from .util import format_combo, format_mmss, format_score4
 
 ADVANCE_TICK = ms_to_tick(CONFIG.TIMING.NOTE_ADVANCE_MS)
+
+
+def _clip_polygon_above(points, y_cut: float):
+    """Sutherland-Hodgman：裁剪多边形，保留 y >= y_cut 部分（判定线上方）。"""
+    out = []
+    n = len(points)
+    for i in range(n):
+        p = points[i]
+        q = points[(i + 1) % n]
+        p_in = p[1] >= y_cut
+        q_in = q[1] >= y_cut
+        if p_in:
+            out.append((p[0], p[1]))
+        if p_in != q_in and q[1] != p[1]:
+            t = (y_cut - p[1]) / (q[1] - p[1])
+            out.append((p[0] + t * (q[0] - p[0]), y_cut))
+    return out
 
 
 class GameplayScreen(ScreenBase):
@@ -111,6 +128,7 @@ class GameplayScreen(ScreenBase):
 
     def _render_notes(self, fb: Framebuffer, snap) -> None:
         now = snap.song_time_tick
+        judge_y = CONFIG.RENDER.JUDGE_LINE_Y
         for note in snap.notes:
             if note.visual_state is VisualState.HIT_REMOVE:
                 continue
@@ -123,10 +141,16 @@ class GameplayScreen(ScreenBase):
                 quad = P.project_long(note.lane, note.head_time, tail, now)
             if not quad:
                 continue
-            # 判定边（底边）完全离开屏幕下方则跳过
-            if min(p[1] for p in quad) < 1:
+            # 完全离开屏幕（下方或上方）才跳过
+            if max(p[1] for p in quad) < 1 or min(p[1] for p in quad) > 64:
                 continue
             if note.visual_state is VisualState.LOST:
+                # 未击中：棋盘填充（长键/短键相同）
                 fill_polygon_checker(fb, quad)
+            elif note.note_type is NoteType.LONG and note.life_state is LifeState.HOLDING:
+                # 长键击中按住中：y < 判定线的部分消失，上方正常显示
+                clipped = _clip_polygon_above(quad, judge_y)
+                if clipped:
+                    fill_polygon(fb, clipped, 1)
             else:
                 fill_polygon(fb, quad, 1)

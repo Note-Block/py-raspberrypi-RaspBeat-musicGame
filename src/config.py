@@ -42,7 +42,7 @@ class _Timing:
     PREPARE_MS = 3000
     NOTE_ADVANCE_MS = 600
     SONG_END_DELAY_MS = 3000
-    START_DELAY_MS = 2000           # 关卡开始后静默时长（音乐与谱面整体后移）
+    START_DELAY_MS = 1000           # 关卡开始后静默时长（音乐与谱面整体后移）
 
     TITLE_FLASH_PERIOD_MS = 500
     TITLE_FLASH_ON_MS = 300
@@ -111,7 +111,7 @@ class _Render:
     JUDGE_LINE_X1 = 10
     JUDGE_LINE_X2 = 119
 
-    NOTE_LENGTH_AT_JUDGE_PX = 8
+    NOTE_LENGTH_AT_JUDGE_PX = 4     # 短键在判定线处的视觉厚度
     NOTE_LENGTH_AT_VANISH_PX = 1
     NOTE_EASING = "QUADRATIC_IN"
 

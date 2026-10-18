@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import random
 from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
@@ -33,11 +34,13 @@ class GameSession:
     ENDED = "ENDED"
 
     def __init__(self, package: SongPackage, fpga: FpgaLink, clock: GameClock,
-                 autoplay: bool = False, start_delay_ms: int = 0) -> None:
+                 autoplay: bool = False, start_delay_ms: int = 0,
+                 autoplay_jitter_ms: int = 0, mute: bool = False) -> None:
         self.package = package
         self.fpga = fpga
         self.clock = clock
         self.autoplay = autoplay
+        self.autoplay_jitter_ms = autoplay_jitter_ms
         delay_tick = ms_to_tick(start_delay_ms)
 
         # 开始前静默 delay_tick：音乐与谱面整体后移，玩家先看到空轨道准备
@@ -66,7 +69,7 @@ class GameSession:
         self.lost = 0
         self.score_weight = 0
         self.audio_events = allocate_voices(music_notes)
-        self.scheduler = AudioScheduler(fpga, self.audio_events)
+        self.scheduler = AudioScheduler(fpga, self.audio_events, mute=mute)
         self.state = self.PREPARE
         self.health_history: List[Tuple[int, int]] = [(0, CONFIG.JUDGE.START_HEALTH)]
         self._last_health_second = 0
@@ -76,6 +79,7 @@ class GameSession:
         self._end_delay_start_tick: Optional[int] = None
         self.result: Optional[GameResult] = None
         self._prepare_start_ms: Optional[int] = None
+        self._auto_jitter: Dict[int, int] = {}  # 模拟人：unit_id -> 固定抖动（每单元只采样一次）
 
     # ---- 生命周期 ----
 
@@ -139,7 +143,8 @@ class GameSession:
         self._sample_health(now)
         self.scheduler.update(now, status)
 
-        if self.health.value <= 0:
+        if self.health.value <= 0 and not self.autoplay:
+            # 自动演奏（模拟人）模式下血量归零不结束，用于观察视觉效果
             self.state = self.ENDED
             self.fpga.stop_game()
         elif self._all_resolved() and self._end_delay_start_tick is None and now >= self.song_total_tick:
@@ -149,23 +154,39 @@ class GameSession:
                 self.state = self.ENDED
                 self.fpga.stop_game()
 
+    def _jitter_tick(self, unit_id: int) -> int:
+        """模拟人手抖：±autoplay_jitter_ms 随机偏移，每个判定单元固定采样一次。"""
+        if self.autoplay_jitter_ms <= 0:
+            return 0
+        if unit_id not in self._auto_jitter:
+            self._auto_jitter[unit_id] = ms_to_tick(
+                random.randint(-self.autoplay_jitter_ms, self.autoplay_jitter_ms))
+        return self._auto_jitter[unit_id]
+
     def _auto_play(self, now: int) -> None:
-        """自动演奏：所有已到 target 的 Head/单键和 Tail 立即判 PURE。"""
+        """自动演奏：按 target(+jitter) 模拟按键，走真实判定窗口。"""
         for lane in range(1, 5):
-            # Head / 单键：按 target 顺序逐个自动 PURE
+            # 长键 Tail：到 tail 时间(+jitter) 自动抬起
+            tail = self.matcher.active_tail(lane)
+            if tail is not None and tail.judgment_state is None:
+                t = tail.target_time + self._jitter_tick(tail.unit_id)
+                if t <= now:
+                    self._apply_tail_result(tail, judge_mod.judge_tail(t, tail.target_time))
+            # Head / 单键：到 target 时间(+jitter) 自动按下（长键按住中不按新键）
             while True:
+                if self.matcher.active_tail(lane) is not None:
+                    break
                 heads = self.matcher.pending_heads(lane)
                 if not heads or heads[0].judgment_state is not None:
                     break
                 head = heads[0]
-                if head.target_time <= now:
-                    self._apply_head_result(head, JudgmentType.PURE, head.target_time)
-                else:
+                t = head.target_time + self._jitter_tick(head.unit_id)
+                if t > now:
                     break
-            # Tail：HOLDING 中的长键到 tail 时间自动 PURE
-            tail = self.matcher.active_tail(lane)
-            if tail is not None and tail.judgment_state is None and tail.target_time <= now:
-                self._apply_tail_result(tail, JudgmentType.PURE)
+                result = judge_mod.judge_down(t, head.target_time)
+                if result is None:
+                    result = JudgmentType.LOST  # 按下过晚（>+100ms）→ 等效未按
+                self._apply_head_result(head, result, t)
 
     # ---- 输入判定 ----
 
@@ -288,6 +309,7 @@ class GameSession:
             NoteRenderInfo(
                 note_id=n.note_id, lane=n.lane, note_type=n.type,
                 head_time=n.head_time, tail_time=n.tail_time, visual_state=n.visual_state,
+                life_state=n.life_state,
             )
             for n in self.chart_notes
         )

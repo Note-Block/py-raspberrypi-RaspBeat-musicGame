@@ -2,14 +2,18 @@
 """关卡测试入口：通过参数运行指定关卡（加载谱面 -> key 下落 -> MIDI 播放）。
 
 用法：
-    python3 tools/test_level.py testSong                # 真机播放，全 PURE 自动演奏
-    python3 tools/test_level.py testSong --fake         # 无硬件模拟（Windows 本机）
-    python3 tools/test_level.py testSong --no-autoplay  # 真机，真实按键判定
+    python3 tools/test_level.py -play A -song testSong
+    python3 tools/test_level.py -play B -Silence -song YozakuraKaidou
+    python3 tools/test_level.py --fake          # 无硬件模拟（Windows 本机）
 
 参数：
-    位置参数 <song_id>      关卡目录名（song/<song_id>/），默认 testSong
-    --fake                  使用 FakeFpgaLink/FakeDisplay（无硬件环境）
-    --no-autoplay           关闭自动演奏，按真实 K1~K5 输入判定（开发中）
+    -play A             全部击中（全 PURE 自动演奏）
+    -play B             模拟人：按键带 ±150ms 随机偏移，走真实判定窗口
+    -Silence            静音播放（不发送音频事件给蜂鸣器）
+    -song <song_id>     选择关卡（song/<song_id>/），默认 testSong
+    --fake              使用 FakeFpgaLink/FakeDisplay（无硬件环境）
+    --debug             每 1s 打印 game_tick/进度
+    --no-autoplay       关闭自动演奏，按真实 K1~K5 输入判定（开发中）
 """
 from __future__ import annotations
 
@@ -28,6 +32,9 @@ from render.framebuffer import Framebuffer  # noqa: E402
 from render.screens.base import RenderContext  # noqa: E402
 from render.screens.gameplay import GameplayScreen  # noqa: E402
 
+PLAY_MODES = {"A": "全 PURE 自动演奏", "B": "模拟人（±150ms 随机偏移）", "NONE": "真实按键判定"}
+JITTER_MS = {"A": 0, "B": 150, "NONE": 0}
+
 
 class _PlayApp:
     def __init__(self, session: GameSession) -> None:
@@ -40,22 +47,37 @@ class _PlayApp:
 def parse_args(argv):
     song_id = "testSong"
     use_fake = False
-    autoplay = True
     debug = False
-    for a in argv:
+    silence = False
+    play_mode = "A"
+    i = 0
+    while i < len(argv):
+        a = argv[i]
         if a == "--fake":
             use_fake = True
-        elif a == "--no-autoplay":
-            autoplay = False
         elif a == "--debug":
             debug = True
+        elif a in ("-Silence", "--silence"):
+            silence = True
+        elif a == "-play" and i + 1 < len(argv):
+            play_mode = argv[i + 1].upper()
+            i += 1
+        elif a in ("-song", "--song") and i + 1 < len(argv):
+            song_id = argv[i + 1]
+            i += 1
+        elif a == "--no-autoplay":
+            play_mode = "NONE"
         elif not a.startswith("-"):
             song_id = a
-    return song_id, use_fake, autoplay, debug
+        i += 1
+    return song_id, use_fake, play_mode, silence, debug
 
 
 def main(argv) -> int:
-    song_id, use_fake, autoplay, debug = parse_args(argv)
+    song_id, use_fake, play_mode, silence, debug = parse_args(argv)
+    if play_mode not in PLAY_MODES:
+        print(f"未知 -play 模式 {play_mode}（支持 A/B）")
+        return 2
 
     result = load_song(song_id)
     if not result.is_valid or result.package is None:
@@ -78,8 +100,11 @@ def main(argv) -> int:
         display.init()
 
     clock = GameClock()
+    autoplay = play_mode in ("A", "B")
     session = GameSession(pkg, fpga, clock, autoplay=autoplay,
-                          start_delay_ms=CONFIG.TIMING.START_DELAY_MS)
+                          start_delay_ms=CONFIG.TIMING.START_DELAY_MS,
+                          autoplay_jitter_ms=JITTER_MS[play_mode],
+                          mute=silence)
     session.prepare()
     session.begin_prepare(0)
 
@@ -88,7 +113,7 @@ def main(argv) -> int:
     screen = GameplayScreen(ctx, app)
     fb = Framebuffer()
 
-    mode = "全 PURE 自动演奏" if autoplay else "真实按键判定"
+    mode = PLAY_MODES[play_mode] + ("（静音）" if silence else "")
     print(f"播放 {song_id}「{pkg.meta.title}」：{mode}，Ctrl+C 退出")
     print(f"  谱面音符={len(pkg.chart_notes)} 音乐事件={len(session.audio_events)} "
           f"时长={pkg.total_ms/1000:.1f}s")
