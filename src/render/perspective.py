@@ -56,24 +56,33 @@ def y_for_s(s: float) -> float:
     return 64.0 - 63.0 * s
 
 
-def _ease(u: float) -> float:
-    """下落速度曲线 E(u)。u=0 出现（远）、u=1 判定线（近）。"""
-    mode = CONFIG.RENDER.NOTE_EASING
-    if mode == "LINEAR":
-        return u
-    if mode == "CUBIC_IN":
-        return u * u * u
-    return u * u  # QUADRATIC_IN（默认）
-
-
-def _ease_slope_at_1() -> float:
-    """E(u) 在 u=1 的导数，用于越过判定线后的线性延续（位置/速度连续）。"""
+def _ease_power() -> float:
+    """当前曲线的幂次（E(u)=u^p）。"""
     mode = CONFIG.RENDER.NOTE_EASING
     if mode == "LINEAR":
         return 1.0
     if mode == "CUBIC_IN":
         return 3.0
-    return 2.0
+    if mode == "QUARTIC_IN":
+        return 4.0
+    if mode == "QUINTIC_IN":
+        return 5.0
+    if mode.startswith("POWER_"):
+        try:
+            return float(int(mode.split("_")[1]))
+        except (ValueError, IndexError):
+            pass
+    return 2.0  # QUADRATIC_IN（默认）
+
+
+def _ease(u: float) -> float:
+    """下落速度曲线 E(u)。u=0 出现（远）、u=1 判定线（近）。E(0)=0, E(1)=1。"""
+    return u ** _ease_power()
+
+
+def _ease_slope_at_1() -> float:
+    """E(u) 在 u=1 的导数（=幂次），用于越过判定线后的线性延续（位置/速度连续）。"""
+    return _ease_power()
 
 
 def s_for_time(target_tick: int, current_tick: int) -> float:
