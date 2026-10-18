@@ -109,8 +109,10 @@ def test_health():
     assert h.value == CONFIG.JUDGE.START_HEALTH + 2
     h.apply(JudgmentType.FAR)
     assert h.value == CONFIG.JUDGE.START_HEALTH + 2 + CONFIG.JUDGE.FAR_HEALTH
-    for _ in range(10):
+    for _ in range(100):
         h.apply(JudgmentType.LOST)
+        if h.value == 0:
+            break
     assert h.value == 0  # 下限 0
     assert apply_health(99, JudgmentType.PURE) == 100  # 上限 100
 

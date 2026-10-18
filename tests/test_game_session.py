@@ -1,7 +1,7 @@
 """GameSession 集成测试（FakeFpgaLink，无真实硬件）。"""
 from pathlib import Path
 
-from config import ms_to_tick
+from config import CONFIG, ms_to_tick
 from content.models import (
     ChartNote, InputType, JudgmentType, Key, NoteType, SongMeta, SongPackage, TempoMap,
 )
@@ -37,7 +37,7 @@ def test_single_pure():
     fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000))
     sess.tick()
     assert sess.pure == 1
-    assert sess.health.value == 52  # 50 + 2
+    assert sess.health.value == CONFIG.JUDGE.START_HEALTH + CONFIG.JUDGE.PURE_HEALTH
     assert sess.combo.current == 1
     result = sess.finish("2026-01-01T00:00:00")
     assert result.score == 1000
@@ -58,7 +58,7 @@ def test_single_auto_lost():
     fpga.advance(1110)  # +110ms 未按
     sess.tick()
     assert sess.lost == 1
-    assert sess.health.value == 40  # 50 - 10
+    assert sess.health.value == CONFIG.JUDGE.START_HEALTH + CONFIG.JUDGE.LOST_HEALTH
 
 
 def test_long_head_tail_pure():
@@ -82,7 +82,7 @@ def test_long_head_lost_forces_tail_lost():
     fpga.advance(1110)  # Head 超过 +100ms
     sess.tick()
     assert sess.lost == 2  # Head LOST + Tail LOST
-    assert sess.health.value == 30  # 50 - 20
+    assert sess.health.value == CONFIG.JUDGE.START_HEALTH + 2 * CONFIG.JUDGE.LOST_HEALTH
 
 
 def test_early_down_ignored():
@@ -101,7 +101,7 @@ def test_autoplay_jitter_play_b_full_run():
     random.seed(42)
     fpga = FakeFpgaLink()
     sess = GameSession(pkg, fpga, GameClock(), autoplay=True, start_delay_ms=0,
-                       autoplay_jitter_ms=150)
+                       autoplay_jitter_ms=150, invincible=True)
     sess.prepare()
     sess.start_playing()
     t = 0
@@ -152,3 +152,47 @@ def test_autoplay_mute_lookahead_cursor_advances():
             break
     assert sess.scheduler.cursor == total
     assert fpga._audio_sent == []
+
+
+def test_invincible_real_play_no_death():
+    """-play C 语义：真实按键 + 不死——血量归零不结束，直到歌曲打完才 ENDED。"""
+    from content.song_loader import load_song
+    pkg = load_song("testSong").package
+    fpga = FakeFpgaLink()
+    sess = GameSession(pkg, fpga, GameClock(), autoplay=False, start_delay_ms=0,
+                       invincible=True)
+    sess.prepare()
+    sess.start_playing()
+    t = 0
+    max_ms = int(pkg.total_ms) + 7000
+    hit_zero = False
+    while sess.state != GameSession.ENDED and t < max_ms:
+        fpga.advance(10)
+        sess.tick()
+        t += 10
+        if sess.health.value <= 0 and not hit_zero:
+            hit_zero = True
+            assert sess.state == GameSession.PLAYING  # 首次血量归零不结束
+    assert hit_zero  # 无输入必然血量归零
+    assert sess.state == GameSession.ENDED  # 歌曲自然结束
+    assert sess.lost == sess.total_judgments  # 无输入全 LOST
+
+
+def test_normal_play_dies_on_zero_health():
+    """--no-autoplay 语义：真实按键 + 会死——血量归零立即 ENDED。"""
+    from content.song_loader import load_song
+    pkg = load_song("testSong").package
+    fpga = FakeFpgaLink()
+    sess = GameSession(pkg, fpga, GameClock(), autoplay=False, start_delay_ms=0)
+    sess.prepare()
+    sess.start_playing()
+    t = 0
+    max_ms = int(pkg.total_ms) + 7000
+    ended_early = False
+    while sess.state != GameSession.ENDED and t < max_ms:
+        fpga.advance(10)
+        sess.tick()
+        t += 10
+        if sess.state == GameSession.ENDED and t < max_ms - 1000:
+            ended_early = True
+    assert ended_early  # 血量归零提前结束（远早于歌曲自然结束）

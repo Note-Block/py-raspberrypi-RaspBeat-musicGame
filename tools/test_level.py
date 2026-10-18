@@ -10,12 +10,12 @@
 参数：
     -play A             全部击中（全 PURE 自动演奏）
     -play B             模拟人：按键带随机偏移（默认 ±120ms），走真实判定窗口
-    -play C             无自动演奏，按真实 K1~K5 输入判定
+    -play C             无自动演奏（真实按键），但血量归零不会结束（不死）
     -Silence            静音播放（不发送音频事件给蜂鸣器）
     -song <song_id>     选择关卡（song/<song_id>/），默认 testSong
     --fake              使用 FakeFpgaLink/FakeDisplay（无硬件环境）
     --debug             每 1s 打印 game_tick/进度
-    --no-autoplay       等价于 -play C（兼容旧用法）
+    --no-autoplay       无自动演奏（真实按键），血量归零正常结束（会死）
 """
 from __future__ import annotations
 
@@ -34,8 +34,13 @@ from render.framebuffer import Framebuffer  # noqa: E402
 from render.screens.base import RenderContext  # noqa: E402
 from render.screens.gameplay import GameplayScreen  # noqa: E402
 
-PLAY_MODES = {"A": "全 PURE 自动演奏", "B": "模拟人（±120ms 随机偏移）", "C": "无自动演奏（真实按键）"}
-JITTER_MS = {"A": 0, "B": 120, "C": 0}
+PLAY_MODES = {
+    "A": "全 PURE 自动演奏",
+    "B": "模拟人（±120ms 随机偏移）",
+    "C": "无自动演奏·不死（真实按键）",
+    "NONE": "无自动演奏·会死（真实按键）",
+}
+JITTER_MS = {"A": 0, "B": 120, "C": 0, "NONE": 0}
 
 
 class _PlayApp:
@@ -68,7 +73,7 @@ def parse_args(argv):
             song_id = argv[i + 1]
             i += 1
         elif a == "--no-autoplay":
-            play_mode = "C"
+            play_mode = "NONE"
         elif not a.startswith("-"):
             song_id = a
         i += 1
@@ -103,10 +108,11 @@ def main(argv) -> int:
 
     clock = GameClock()
     autoplay = play_mode in ("A", "B")
+    invincible = play_mode in ("A", "B", "C")  # A/B/C 血量归零不结束；NONE 会死
     session = GameSession(pkg, fpga, clock, autoplay=autoplay,
                           start_delay_ms=CONFIG.TIMING.START_DELAY_MS,
                           autoplay_jitter_ms=JITTER_MS[play_mode],
-                          mute=silence)
+                          mute=silence, invincible=invincible)
     session.prepare()
     session.begin_prepare(0)
 

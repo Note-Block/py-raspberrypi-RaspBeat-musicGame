@@ -35,12 +35,14 @@ class GameSession:
 
     def __init__(self, package: SongPackage, fpga: FpgaLink, clock: GameClock,
                  autoplay: bool = False, start_delay_ms: int = 0,
-                 autoplay_jitter_ms: int = 0, mute: bool = False) -> None:
+                 autoplay_jitter_ms: int = 0, mute: bool = False,
+                 invincible: bool = False) -> None:
         self.package = package
         self.fpga = fpga
         self.clock = clock
         self.autoplay = autoplay
         self.autoplay_jitter_ms = autoplay_jitter_ms
+        self.invincible = invincible
         delay_tick = ms_to_tick(start_delay_ms)
 
         # 开始前静默 delay_tick：音乐与谱面整体后移，玩家先看到空轨道准备
@@ -143,8 +145,8 @@ class GameSession:
         self._sample_health(now)
         self.scheduler.update(now, status)
 
-        if self.health.value <= 0 and not self.autoplay:
-            # 自动演奏（模拟人）模式下血量归零不结束，用于观察视觉效果
+        if self.health.value <= 0 and not self.invincible:
+            # 不死模式（如 -play C）血量归零不结束；正常模式归零结束
             self.state = self.ENDED
             self.fpga.stop_game()
         elif self._all_resolved() and self._end_delay_start_tick is None and now >= self.song_total_tick:
