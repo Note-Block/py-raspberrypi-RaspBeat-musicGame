@@ -67,10 +67,10 @@ class _Judge:
     FAR_WINDOW_MS = 100
     TOO_EARLY_IGNORE_MS = 150
 
-    START_HEALTH = 50
+    START_HEALTH = 60
     PURE_HEALTH = 2
     FAR_HEALTH = 1
-    LOST_HEALTH = -10
+    LOST_HEALTH = -5
     HEALTH_MIN = 0
     HEALTH_MAX = 100
 

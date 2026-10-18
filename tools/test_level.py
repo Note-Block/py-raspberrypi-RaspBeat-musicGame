@@ -40,7 +40,7 @@ PLAY_MODES = {
     "C": "无自动演奏·不死（真实按键）",
     "NONE": "无自动演奏·会死（真实按键）",
 }
-JITTER_MS = {"A": 0, "B": 120, "C": 0, "NONE": 0}
+JITTER_MS = {"A": 0, "B": 130, "C": 0, "NONE": 0}
 
 
 class _PlayApp:
