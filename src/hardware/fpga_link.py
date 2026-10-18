@@ -290,13 +290,32 @@ class SpiFpgaLink(FpgaLink):
         因此必须先 drain 读出已生成的输入事件（单次大事务，包完整），
         再发 TIME_REQ 请求时间状态——否则 TIME_REQ 的 13 字节事务会截断
         INPUT_EVENT 包中间，导致丢字节、包损坏。
+
+        同时按多个键会产生多个 INPUT_EVENT 包堆积在 tx_fifo 中，排在 TIME_STATUS
+        之前；必须循环 drain 直到读全 TIME_STATUS（带截止时间兜底），
+        否则该次 poll 的 game_tick 会误读为 0，导致音符瞬间消失、时间归零。
         """
         # 1) 先读已生成的输入事件（单次大事务，保证每个包完整）
         packets = self._drain(64)
-        # 2) 请求时间状态
+        # 2) 请求时间状态，并循环 drain 直到拿到 TIME_REQ 之后的新 TIME_STATUS
         self._send_packet(TIME_REQ)
-        time.sleep(0.0001)  # 等待响应生成（约 20us）
-        packets += self._drain(32)
+        deadline = time.time() + 0.02  # 20ms 上限兜底
+        status_pkt = None
+        while True:
+            new_packets = self._drain(32)
+            packets += new_packets
+            for p in new_packets:
+                if p.pkt_type == TIME_STATUS:
+                    status_pkt = p  # 取最后一个（最新）
+            if status_pkt is not None or time.time() >= deadline:
+                break
+            time.sleep(0.0001)  # 等待 FPGA 响应生成（约 20us）
+        if status_pkt is None:
+            # 兜底：没拿到新状态时，使用本次累积中最新的 TIME_STATUS（绝不返回 0）
+            for p in reversed(packets):
+                if p.pkt_type == TIME_STATUS:
+                    status_pkt = p
+                    break
         events = []
         game_tick = 0
         system_tick = 0
@@ -307,8 +326,8 @@ class SpiFpgaLink(FpgaLink):
                     key=Key(key_id), type=InputType(ev_type), game_tick=g_tick,
                     sequence=seq, system_tick=s_tick,
                 ))
-            elif p.pkt_type == TIME_STATUS:
-                game_tick, system_tick = struct.unpack("<II", p.payload)
+        if status_pkt is not None:
+            game_tick, system_tick = struct.unpack("<II", status_pkt.payload)
         status = FpgaStatus(game_tick=game_tick, system_tick=system_tick)
         return events, status
 
