@@ -27,17 +27,11 @@ class ResultScreen(ScreenBase):
     def handle_event(self, event) -> Optional[StateChange]:
         if self._entered_ms is None:
             return None
-        if event.type is InputType.DOWN:
-            # K1~K4 任意一个：停止结算 BGM（不影响返回）
-            if event.key in (Key.K1, Key.K2, Key.K3, Key.K4):
-                if self.app is not None:
-                    self.app.result_music.stop()
-                return None
-            # 成绩/截图保存完成后等待 3s，且仅 K5 按键返回
-            if event.key is Key.K5 and \
-                    self._now_ms - self._entered_ms >= CONFIG.TIMING.RESULT_RETURN_DELAY_MS:
-                return StateChange(to_state=State.SONG_SELECT,
-                                   payload={"return_to": self.app.return_song_id()})
+        # 成绩/截图保存完成后等待 3s，且仅 K5 按键返回（K1~K4 无操作）
+        if event.type is InputType.DOWN and event.key is Key.K5 and \
+                self._now_ms - self._entered_ms >= CONFIG.TIMING.RESULT_RETURN_DELAY_MS:
+            return StateChange(to_state=State.SONG_SELECT,
+                               payload={"return_to": self.app.return_song_id()})
         return None
 
     def update(self, now_ms: int):
@@ -76,7 +70,13 @@ class ResultScreen(ScreenBase):
                                       self.ctx.font_3x4, *ui.RESULT_CHART_AUTHOR_POS)
 
         # Grade / Score / Status
-        draw_text(fb, result.grade.value, self.ctx.font_score_big, *ui.RESULT_GRADE_POS)
+        # 满分（1000，Grade S）：显示 scoreBigFont/S.png；否则显示等级字符
+        if result.score >= 1000:
+            s_img = self.ctx.image(CONFIG.FONTS.FONT_SCORE_BIG_DIR / "S.png")
+            if s_img:
+                blit(fb, s_img, *ui.RESULT_GRADE_POS)
+        else:
+            draw_text(fb, result.grade.value, self.ctx.font_score_big, *ui.RESULT_GRADE_POS)
         draw_text(fb, format_score_result(result.score), self.ctx.font_score_num, *ui.RESULT_SCORE_POS)
         stat = self.ctx.image(CONFIG.PATHS.SCORE_STAT_DIR / f"{result.status.value}.png")
         if stat:
@@ -138,8 +138,10 @@ class ResultScreen(ScreenBase):
 
     def _render_stats(self, fb: Framebuffer, result) -> None:
         ui = CONFIG.UI
+        acc_str = f"{result.accuracy:.1f}"
+        acc_text = f"R:{'100' if acc_str == '100.0' else acc_str}%"  # 100.0% -> 100%
         col1 = [f"PURE:{result.pure}", f"FAR:{result.far}", f"LOST:{result.lost}"]
-        col2 = [f"R:{result.accuracy:.1f}%", f"C:{result.max_combo}"]
+        col2 = [acc_text, f"C:{result.max_combo}"]
         self._draw_lines_top_left(fb, col1, ui.RESULT_STATS_COL1_TOP_LEFT)
         self._draw_lines_top_left(fb, col2, ui.RESULT_STATS_COL2_TOP_LEFT)
 

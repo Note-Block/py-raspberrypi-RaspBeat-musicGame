@@ -43,7 +43,7 @@ PLAY_MODES = {
     "C": "无自动演奏·不死（真实按键）",
     "NONE": "无自动演奏·会死（真实按键）",
 }
-JITTER_MS = {"A": 0, "B": 30, "C": 0, "NONE": 0}
+JITTER_MS = {"A": 0, "B": 155, "C": 0, "NONE": 0}
 
 
 class _PlayApp:
@@ -79,7 +79,7 @@ def parse_args(argv):
             use_fake = True
         elif a == "--debug":
             debug = True
-        elif a in ("-Silence", "--silence"):
+        elif a in ("-S", "--silence"):
             silence = True
         elif a == "-play" and i + 1 < len(argv):
             play_mode = argv[i + 1].upper()
@@ -181,12 +181,12 @@ def main(argv) -> int:
 
     # ---- 结算阶段：统计 + 循环 BGM + Result 界面 ----
     if completed:
-        # 歌曲结束后停留 1s 再进入结束统计
-        time.sleep(1.0)
-
         from datetime import datetime
         from content.song_catalog import build_catalog
         game_result = session.finish(datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        # 完整通关停留 1s 再进入结束统计；失败(L)立即进入
+        if game_result.status.value != "L":
+            time.sleep(1.0)
         print(f"结算：{game_result.song_id} Grade={game_result.grade.value} "
               f"Score={game_result.score} Status={game_result.status.value}")
         print(f"  PURE={game_result.pure} FAR={game_result.far} LOST={game_result.lost} "
