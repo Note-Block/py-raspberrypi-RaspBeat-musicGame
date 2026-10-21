@@ -33,10 +33,13 @@ from gameplay.game_session import GameSession  # noqa: E402
 from render.framebuffer import Framebuffer  # noqa: E402
 from render.screens.base import RenderContext  # noqa: E402
 from render.screens.gameplay import GameplayScreen  # noqa: E402
+from render.screens.result import ResultScreen  # noqa: E402
+from audio.result_music import ResultMusicPlayer  # noqa: E402
+from content.models import InputType  # noqa: E402
 
 PLAY_MODES = {
     "A": "全 PURE 自动演奏",
-    "B": "模拟人（±120ms 随机偏移）",
+    "B": "模拟人（±30ms 随机偏移）",
     "C": "无自动演奏·不死（真实按键）",
     "NONE": "无自动演奏·会死（真实按键）",
 }
@@ -49,6 +52,18 @@ class _PlayApp:
 
     def current_snapshot(self):
         return self.session.snapshot()
+
+
+class _ResultApp:
+    """ResultScreen 所需 App 服务（结果 + 目录查询）。"""
+
+    def __init__(self, result, song_id: str, catalog) -> None:
+        self.current_result = result
+        self._song_id = song_id
+        self.catalog = catalog
+
+    def current_song_id(self):
+        return self._song_id
 
 
 def parse_args(argv):
@@ -140,6 +155,7 @@ def main(argv) -> int:
     t0 = time.monotonic()
     last_ms = 0
     last_debug = 0.0
+    completed = False
     try:
         while session.state != GameSession.ENDED:
             now_ms = int((time.monotonic() - t0) * 1000)
@@ -157,14 +173,57 @@ def main(argv) -> int:
                     print(f"  t={now_s:.1f}s game_tick={clock.current_game_tick} "
                           f"pure={session.pure} health={session.health.value}")
             time.sleep(0.005)
+        completed = True
     except KeyboardInterrupt:
         print("已退出")
     finally:
         session.stop()
+
+    # ---- 结算阶段：统计 + 循环 BGM + Result 界面 ----
+    if completed:
+        from datetime import datetime
+        from content.song_catalog import build_catalog
+        game_result = session.finish(datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        print(f"结算：{game_result.song_id} Grade={game_result.grade.value} "
+              f"Score={game_result.score} Status={game_result.status.value}")
+        print(f"  PURE={game_result.pure} FAR={game_result.far} LOST={game_result.lost} "
+              f"Accuracy={game_result.accuracy:.1f}% MaxCombo={game_result.max_combo}")
+
+        music = None
+        if not silence:
+            music = ResultMusicPlayer(fpga)
+            music.start_for_status(game_result.status)
+            print(f"  结算 BGM：{'fail.mid' if game_result.status.value == 'L' else 'complete.mid'} 循环播放")
+
+        catalog = build_catalog()
+        result_screen = ResultScreen(ctx, _ResultApp(game_result, song_id, catalog))
+        result_screen.enter()
+        print("结算界面显示中：等待 1s 后按任意键退出（Ctrl+C 也可）")
+        result_t0 = time.monotonic()
         try:
-            display.close()
-        except Exception:  # noqa: BLE001
+            while True:
+                events, status = fpga.poll()
+                if music is not None:
+                    music.update(status.game_tick, status)
+                if use_fake:
+                    fpga.advance(10)
+                now_ms = int((time.monotonic() - result_t0) * 1000)
+                result_screen.update(now_ms)
+                result_screen.render(fb)
+                display.write(fb)
+                if now_ms >= CONFIG.TIMING.RESULT_RETURN_DELAY_MS:
+                    if any(e.type is InputType.DOWN for e in events):
+                        break
+                time.sleep(0.01)
+        except KeyboardInterrupt:
             pass
+        if music is not None:
+            music.stop()
+
+    try:
+        display.close()
+    except Exception:  # noqa: BLE001
+        pass
 
     print(f"播放结束：PURE={session.pure} FAR={session.far} LOST={session.lost} "
           f"Combo={session.combo.max} Health={session.health.value}")

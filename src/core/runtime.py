@@ -11,6 +11,7 @@ from typing import List, Optional
 from config import CONFIG
 from content.models import GameResult, State
 from audio.preview_player import PreviewPlayer
+from audio.result_music import ResultMusicPlayer
 from content.song_catalog import RANDOM_ENTRY, SongCatalog, build_catalog
 from core.game_clock import GameClock
 from core.state_machine import StateMachine
@@ -37,6 +38,7 @@ class Runtime:
         self.load_errors: List[str] = []
         self.session: Optional[GameSession] = None
         self.current_result: Optional[GameResult] = None
+        self.result_music = ResultMusicPlayer(self.fpga)
         self._current_song_id: Optional[str] = None
         self._return_song_id: Optional[str] = RANDOM_ENTRY
         self.shutdown = False
@@ -56,9 +58,13 @@ class Runtime:
         elif to_state is State.SONG_SELECT:
             if "return_to" not in payload:
                 payload["return_to"] = self._return_song_id
+            self.result_music.stop()
             self._stop_session()
             self.current_result = None
+        elif to_state is State.TITLE:
+            self.result_music.stop()
         elif to_state is State.SHUTDOWN:
+            self.result_music.stop()
             self.shutdown = True
 
     # ---- App 服务（screens 使用） ----
@@ -157,6 +163,8 @@ class Runtime:
         except OSError as exc:
             self.load_errors.append(f"grade.json 写入失败: {exc}")
         self.sm.transition(State.RESULT)
+        # 结算 BGM：P/F/C -> complete.mid，L -> fail.mid，循环播放
+        self.result_music.start_for_status(result.status)
         # 结束画面完成后保存截图
         self.sm.render(self.fb)
         try:
@@ -173,10 +181,12 @@ class Runtime:
         if state in (State.GAME_PREPARE, State.PLAYING, State.PAUSE):
             self._step_game(now_ms)
         else:
-            events, _ = self.fpga.poll()
+            events, status = self.fpga.poll()
             for e in events:
                 self.sm.handle_event(e)
             self.sm.update(now_ms)
+            if state is State.RESULT:
+                self.result_music.update(status.game_tick, status)
         self.sm.render(self.fb)
         if self.display is not None:
             self.display.write(self.fb)
@@ -201,4 +211,5 @@ class Runtime:
     def close(self) -> None:
         if self.session is not None:
             self.session.stop()
+        self.result_music.stop()
         self.fpga.close()
