@@ -104,6 +104,8 @@ def main(argv) -> int:
 
     print(f"循环播放 {midi_path.name}：{len(loop_events)} 事件 / "
           f"循环时长 {parsed.tempo_map.total_ms/1000:.1f}s，Ctrl+C 停止")
+    fpga.clear_audio()   # 清掉上次运行残留的旧事件（防"不响"）
+    time.sleep(0.01)
     fpga.start_game()
     time.sleep(0.05)
 

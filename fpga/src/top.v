@@ -158,13 +158,14 @@ module top(
     // ---- 音频 ----
     wire af_push, af_pop, af_empty;
     wire [31:0] af_target; wire [2:0] af_voice; wire [6:0] af_note; wire [31:0] af_dur;
+    reg af_clear;
     // audio_buf 填充方向为"首字节最高位"，故 target/duration 需反转字节序成小端
     audio_event_fifo u_af(.clk(clk), .rst(rst), .push(af_push),
         .target_tick({audio_buf[55:48], audio_buf[63:56], audio_buf[71:64], audio_buf[79:72]}),
         .voice_id(audio_buf[42:40]),
         .midi_note(audio_buf[38:32]),
         .duration_tick({audio_buf[7:0], audio_buf[15:8], audio_buf[23:16], audio_buf[31:24]}),
-        .pop(af_pop), .o_target_tick(af_target), .o_voice_id(af_voice),
+        .pop(af_pop), .clear(af_clear), .o_target_tick(af_target), .o_voice_id(af_voice),
         .o_midi_note(af_note), .o_duration_tick(af_dur), .empty(af_empty), .full());
 
     wire sch_start, sch_stop, sch_stop_all;
@@ -175,7 +176,7 @@ module top(
         .ev_note(af_note), .ev_dur(af_dur), .fifo_pop(af_pop),
         .start_pulse(sch_start), .start_id(sch_start_id), .start_note(sch_start_note),
         .stop_pulse(sch_stop), .stop_id(sch_stop_id), .stop_all(sch_stop_all),
-        .ctrl_stop_all(game_stop));
+        .ctrl_stop_all(game_stop || af_clear));
 
     voice_bank u_vb(.clk(clk), .rst(rst), .start_pulse(sch_start), .start_id(sch_start_id),
         .start_note(sch_start_note), .stop_pulse(sch_stop), .stop_id(sch_stop_id),
@@ -204,11 +205,11 @@ module top(
 
     always @(posedge clk) begin
         if (rst) begin
-            game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0;
+            game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0; af_clear <= 0;
             b_pong <= 0; b_input_event <= 0; b_time_status <= 0; out_seq <= 0;
             b_pong_pending <= 0; b_time_status_pending <= 0; resp_delay <= 0;
         end else begin
-            game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0;
+            game_start <= 0; game_pause <= 0; game_resume <= 0; game_stop <= 0; af_clear <= 0;
             b_pong <= 0; b_time_status <= 0;
             // 注意：b_input_event 采用 pending 语义（在下方由 builder 忙时清除），
             // 不在每周期开头清零，避免 builder 忙碌期间丢失输入事件脉冲。
@@ -223,6 +224,7 @@ module top(
                     8'h08: begin game_pause <= 1; end                      // PAUSE_GAME
                     8'h09: begin game_resume <= 1; end                     // RESUME_GAME
                     8'h0A: begin game_stop <= 1; end                       // STOP_GAME
+                    8'h0C: begin af_clear <= 1; end                        // AUDIO_CLEAR：清事件队列+停全部 Voice
                     8'h0F: begin b_time_status_pending <= 1; b_status_game <= game_tick; b_status_sys <= system_tick; end // TIME_REQ
                     default: ;
                 endcase
@@ -282,8 +284,7 @@ module top(
         .tx_push(tx_push), .tx_byte(tx_byte), .tx_full(tx_full),
         .busy(builder_busy));
 
-    // AUDIO_NOTE 入队
+    // AUDIO_NOTE 入队；AUDIO_CLEAR 已在上方命令执行区实现（af_clear -> 清 FIFO + 停声）
     assign af_push = audio_note_ready;
-    // AUDIO_CLEAR / 错误处理可在此扩展（M17 联调）
 
 endmodule

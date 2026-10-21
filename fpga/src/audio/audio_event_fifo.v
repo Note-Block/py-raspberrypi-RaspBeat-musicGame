@@ -13,6 +13,7 @@ module audio_event_fifo #(
     input  wire [6:0]  midi_note,
     input  wire [31:0] duration_tick,
     input  wire        pop,
+    input  wire        clear,           // 清空队列（AUDIO_CLEAR）
     output wire [31:0] o_target_tick,   // first-word fall-through：组合读队首
     output wire [2:0]  o_voice_id,
     output wire [6:0]  o_midi_note,
@@ -40,7 +41,7 @@ module audio_event_fifo #(
     assign o_duration_tick = m_dur   [rd_ptr[ADDR_W-1:0]];
 
     always @(posedge clk) begin
-        if (rst) begin
+        if (rst || clear) begin
             wr_ptr <= 0; rd_ptr <= 0; last_target <= 0;
         end else begin
             if (push && !w_full) begin

@@ -39,6 +39,8 @@ def main():
         print("ERROR: FPGA PING 失败")
         return
 
+    link.clear_audio()   # 清掉上次运行残留的旧事件（防"不响"）
+    time.sleep(0.01)
     link.start_game()
     time.sleep(0.05)
     _, status = link.poll()
