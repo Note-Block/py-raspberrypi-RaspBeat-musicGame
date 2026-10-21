@@ -5,7 +5,7 @@ from typing import Optional
 
 from config import CONFIG
 from core.events import StateChange
-from content.models import InputType, State
+from content.models import InputType, Key, State
 from render.framebuffer import Framebuffer
 from render.image import blit
 from render.primitives import fill_rect_checker, line
@@ -27,10 +27,10 @@ class ResultScreen(ScreenBase):
     def handle_event(self, event) -> Optional[StateChange]:
         if self._entered_ms is None:
             return None
-        # 成绩/截图保存完成后等待 1s，再按任意键返回
+        # 成绩/截图保存完成后等待 3s，且仅 K5 按键返回
         if self._now_ms - self._entered_ms < CONFIG.TIMING.RESULT_RETURN_DELAY_MS:
             return None
-        if event.type is InputType.DOWN:
+        if event.type is InputType.DOWN and event.key is Key.K5:
             return StateChange(to_state=State.SONG_SELECT, payload={"return_to": self.app.return_song_id()})
         return None
 

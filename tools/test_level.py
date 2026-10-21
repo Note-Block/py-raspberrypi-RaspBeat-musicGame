@@ -181,6 +181,9 @@ def main(argv) -> int:
 
     # ---- 结算阶段：统计 + 循环 BGM + Result 界面 ----
     if completed:
+        # 歌曲结束后停留 1s 再进入结束统计
+        time.sleep(1.0)
+
         from datetime import datetime
         from content.song_catalog import build_catalog
         game_result = session.finish(datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
@@ -198,7 +201,7 @@ def main(argv) -> int:
         catalog = build_catalog()
         result_screen = ResultScreen(ctx, _ResultApp(game_result, song_id, catalog))
         result_screen.enter()
-        print("结算界面显示中：等待 1s 后按任意键退出（Ctrl+C 也可）")
+        print(f"结算界面显示中：等待 {CONFIG.TIMING.RESULT_RETURN_DELAY_MS // 1000}s 后按 K5 退出（Ctrl+C 也可）")
         result_t0 = time.monotonic()
         try:
             while True:
@@ -212,7 +215,7 @@ def main(argv) -> int:
                 result_screen.render(fb)
                 display.write(fb)
                 if now_ms >= CONFIG.TIMING.RESULT_RETURN_DELAY_MS:
-                    if any(e.type is InputType.DOWN for e in events):
+                    if any(e.type is InputType.DOWN and e.key.value == 5 for e in events):
                         break
                 time.sleep(0.01)
         except KeyboardInterrupt:
