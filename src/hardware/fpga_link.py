@@ -181,6 +181,8 @@ class SpiFpgaLink(FpgaLink):
         self._spi.bits_per_word = 8
         self._seq = 0
         self._rx = b""  # 累积的接收字节流（FPGA 返回包）
+        self._last_game_tick = 0    # 上次成功读到的 game_tick（兜底不回退）
+        self._last_system_tick = 0
 
     # ---- 底层 ----
 
@@ -297,44 +299,39 @@ class SpiFpgaLink(FpgaLink):
     def poll(self):
         """读输入事件 + 时间状态。
 
-        SPI 全双工 quirk：FPGA 每 N 字节事务 pop N+1 字节（多 pop 1 字节未读），
-        因此必须先 drain 读出已生成的输入事件（单次大事务，包完整），
-        再发 TIME_REQ 请求时间状态——否则 TIME_REQ 的 13 字节事务会截断
-        INPUT_EVENT 包中间，导致丢字节、包损坏。
-
-        同时按多个键会产生多个 INPUT_EVENT 包堆积在 tx_fifo 中，排在 TIME_STATUS
-        之前；必须循环 drain 直到读全 TIME_STATUS（带截止时间兜底），
-        否则该次 poll 的 game_tick 会误读为 0，导致音符瞬间消失、时间归零。
+        关键约束（旧 spi_slave 行为）：
+        - 读取事务长度必须是 8 的倍数，否则事务边界丢 bit、返回包损坏。
+        - 发送命令（13 字节事务）会从 tx_fifo pop 2 字节；若 fifo 中还有未读
+          响应，流会被破坏。因此发送 TIME_REQ 前必须把 tx_fifo 读空
+          （读到全 0xAA = diag 填充字节，表示 fifo 空）。
+        - 拿不到新状态时返回上次成功值（绝不回退为 0），避免显示闪断。
         """
-        # 1) 先读已生成的输入事件（单次大事务，保证每个包完整）
-        packets = self._drain(64)
-        # 2) 请求时间状态。
-        #    FPGA 从机特性：每个 N 字节 SPI 事务会多 pop 1 个字节（该字节永远不会
-        #    发到主机），跨事务边界的包会因此损坏。TIME_STATUS 若正好跨边界就丢了；
-        #    所以循环 drain，未拿到 TIME_STATUS 时重新请求（新状态位置不同，
-        #    通常能避开边界），直到拿到为止（截止时间兜底）。
-        self._send_packet(TIME_REQ)
-        deadline = time.time() + 0.02  # 20ms 上限兜底
-        status_pkt = None
-        retries = 0
+        deadline = time.time() + 0.015
+        packets = []
+        # 1) 读空 tx_fifo（输入事件等）；读事务恒为 8 的倍数（64 字节）
         while True:
-            new_packets = self._drain(32)
+            data = self._xfer(b"\x00" * 64)
+            self._rx += data
+            packets += self._extract_packets()
+            if all(b == 0xAA for b in data):
+                break  # tx_fifo 已空
+            if time.time() > deadline:
+                break
+        # 2) fifo 已空，发 TIME_REQ 不会破坏任何待发响应
+        self._send_packet(TIME_REQ)
+        time.sleep(0.0002)  # 等待 FPGA 生成 TIME_STATUS（builder 入队）
+        # 3) 读取 TIME_STATUS；读事务 24 字节 = 8 的倍数
+        status_pkt = None
+        while time.time() < deadline + 0.010:
+            data = self._xfer(b"\x00" * 24)
+            self._rx += data
+            new_packets = self._extract_packets()
             packets += new_packets
             for p in new_packets:
                 if p.pkt_type == TIME_STATUS:
-                    status_pkt = p  # 取最后一个（最新）
-            if status_pkt is not None or time.time() >= deadline:
-                break
-            if retries < 8:
-                self._send_packet(TIME_REQ)  # 重新请求新 TIME_STATUS
-                retries += 1
-            time.sleep(0.0001)  # 等待 FPGA 响应生成（约 20us）
-        if status_pkt is None:
-            # 兜底：没拿到新状态时，使用本次累积中最新的 TIME_STATUS（绝不返回 0）
-            for p in reversed(packets):
-                if p.pkt_type == TIME_STATUS:
                     status_pkt = p
-                    break
+            if status_pkt is not None:
+                break
         events = []
         game_tick = 0
         system_tick = 0
@@ -347,6 +344,12 @@ class SpiFpgaLink(FpgaLink):
                 ))
         if status_pkt is not None:
             game_tick, system_tick = struct.unpack("<II", status_pkt.payload)
+            self._last_game_tick = game_tick
+            self._last_system_tick = system_tick
+        else:
+            # 兜底：用上次成功值，绝不让 game_tick 回退为 0
+            game_tick = self._last_game_tick
+            system_tick = self._last_system_tick
         status = FpgaStatus(game_tick=game_tick, system_tick=system_tick)
         return events, status
 
