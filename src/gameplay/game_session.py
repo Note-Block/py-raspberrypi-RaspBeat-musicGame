@@ -291,10 +291,14 @@ class GameSession:
             self.combo.max, self.total_judgments,
         )
         grade = grade_for_score(score)
+        history = list(self.health_history)
+        # 失败(L)结算：生命值必须为 0，曲线终点落在最低（在最后采样点竖直到底）
+        if status.value == "L" and history and history[-1][1] != 0:
+            history.append((history[-1][0], 0))
         result = build_result(
             song_id=self.package.song_id, score=score, grade=grade, status=status,
             pure=self.pure, far=self.far, lost=self.lost,
-            max_combo=self.combo.max, health_history=tuple(self.health_history),
+            max_combo=self.combo.max, health_history=tuple(history),
             completed_at=completed_at,
         )
         self.result = result

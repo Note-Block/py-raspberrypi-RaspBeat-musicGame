@@ -105,6 +105,14 @@ class ResultScreen(ScreenBase):
         return {"title": pkg.meta.title, "artist": pkg.meta.artist,
                 "chart_author": pkg.meta.chart_author, "bpm": pkg.bpm}
 
+    def _song_total_sec(self, result) -> int:
+        """横轴总时长（秒）：完整歌曲长度；查不到目录时退回最后采样时间。"""
+        if self.app is not None and self.app.catalog is not None:
+            pkg = self.app.catalog.get(result.song_id)
+            if pkg is not None and pkg.total_ms > 0:
+                return max(1, int(round(pkg.total_ms / 1000.0)))
+        return max(1, result.health_history[-1][0] if result.health_history else 1)
+
     def _render_health_bar(self, fb: Framebuffer, result) -> None:
         """结算血量条：48×3 棋盘填充，按最终血量比例。"""
         ui = CONFIG.UI
@@ -121,8 +129,8 @@ class ResultScreen(ScreenBase):
         ui = CONFIG.UI
         x0, y0 = ui.RESULT_HEALTH_CHART_P1
         x1, y1 = ui.RESULT_HEALTH_CHART_P2
-        # 横轴：时间（秒），纵轴：Health
-        total_sec = max(1, result.health_history[-1][0] if result.health_history else 1)
+        # 横轴：完整歌曲时长（失败时也按整曲长度映射，而非游玩时长）
+        total_sec = self._song_total_sec(result)
         pts = []
         for sec, hp in result.health_history:
             x = x0 + (x1 - x0) * sec / total_sec

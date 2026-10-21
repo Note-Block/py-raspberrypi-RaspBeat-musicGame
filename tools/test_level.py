@@ -11,7 +11,8 @@
     -play A             全部击中（全 PURE 自动演奏）
     -play B             模拟人：按键带随机偏移（默认 ±120ms），走真实判定窗口
     -play C             无自动演奏（真实按键），但血量归零不会结束（不死）
-    -Silence            静音播放（不发送音频事件给蜂鸣器）
+    -Silence            静音播放（不发送音频事件给蜂鸣器），不影响结算 BGM
+    -SS, --scoreSilence 仅结算界面静音（不播放结算 BGM）
     -song <song_id>     选择关卡（song/<song_id>/），默认 testSong
     --fake              使用 FakeFpgaLink/FakeDisplay（无硬件环境）
     --debug             每 1s 打印 game_tick/进度
@@ -71,6 +72,7 @@ def parse_args(argv):
     use_fake = False
     debug = False
     silence = False
+    score_silence = False
     play_mode = "A"
     i = 0
     while i < len(argv):
@@ -79,8 +81,10 @@ def parse_args(argv):
             use_fake = True
         elif a == "--debug":
             debug = True
-        elif a in ("-S", "--silence"):
+        elif a in ("-S", "-Silence", "--silence"):
             silence = True
+        elif a in ("-SS", "--scoreSilence"):
+            score_silence = True
         elif a == "-play" and i + 1 < len(argv):
             play_mode = argv[i + 1].upper()
             i += 1
@@ -92,11 +96,11 @@ def parse_args(argv):
         elif not a.startswith("-"):
             song_id = a
         i += 1
-    return song_id, use_fake, play_mode, silence, debug
+    return song_id, use_fake, play_mode, silence, score_silence, debug
 
 
 def main(argv) -> int:
-    song_id, use_fake, play_mode, silence, debug = parse_args(argv)
+    song_id, use_fake, play_mode, silence, score_silence, debug = parse_args(argv)
     if play_mode not in PLAY_MODES:
         print(f"未知 -play 模式 {play_mode}（支持 A/B/C）")
         return 2
@@ -193,10 +197,12 @@ def main(argv) -> int:
               f"Accuracy={game_result.accuracy:.1f}% MaxCombo={game_result.max_combo}")
 
         music = None
-        if not silence:
+        if not score_silence:
             music = ResultMusicPlayer(fpga)
             music.start_for_status(game_result.status)
             print(f"  结算 BGM：{'fail.mid' if game_result.status.value == 'L' else 'complete.mid'} 循环播放")
+        else:
+            print("  结算界面静音（-SS）")
 
         catalog = build_catalog()
         result_screen = ResultScreen(ctx, _ResultApp(game_result, song_id, catalog))
