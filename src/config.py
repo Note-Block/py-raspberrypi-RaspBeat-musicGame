@@ -69,7 +69,7 @@ class _Judge:
 
     START_HEALTH = 60
     PURE_HEALTH = 1
-    FAR_HEALTH = 0
+    FAR_HEALTH = -1
     LOST_HEALTH = -10
     HEALTH_MIN = 0
     HEALTH_MAX = 100
