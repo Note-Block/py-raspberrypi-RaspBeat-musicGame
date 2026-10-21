@@ -63,13 +63,13 @@ class _Timing:
 
 class _Judge:
     """判定 / 成绩参数。"""
-    PURE_WINDOW_MS = 25
-    FAR_WINDOW_MS = 100
-    TOO_EARLY_IGNORE_MS = 150
+    PURE_WINDOW_MS = 50
+    FAR_WINDOW_MS = 150
+    TOO_EARLY_IGNORE_MS = 180
 
     START_HEALTH = 60
-    PURE_HEALTH = 2
-    FAR_HEALTH = 1
+    PURE_HEALTH = 1
+    FAR_HEALTH = 0
     LOST_HEALTH = -10
     HEALTH_MIN = 0
     HEALTH_MAX = 100
@@ -196,9 +196,9 @@ class _Ui:
     RESULT_ARTIST_POS = (2, 8)
     RESULT_BPM_POS = (2, 2)
     RESULT_CHART_AUTHOR_POS = (54, 62)   # 旋转 90°，左上角
-    RESULT_GRADE_POS = (63, 40)
-    RESULT_SCORE_POS = (71, 40)
-    RESULT_STATUS_POS = (96, 40)
+    RESULT_GRADE_POS = (64, 40)
+    RESULT_SCORE_POS = (72, 40)
+    RESULT_STATUS_POS = (97, 40)
     RESULT_HEALTH_BAR_100_P1 = (79, 53)  # 血量条 48×3 棋盘填充
     RESULT_HEALTH_BAR_100_P2 = (126, 55)
     RESULT_HEALTH_CHART_P1 = (65, 20)    # 血量历史曲线区域

@@ -11,31 +11,35 @@ from gameplay.score import final_score
 from gameplay.status import compare_status, status_for, Status
 
 T = ms_to_tick
+# 判定窗口直接取 CONFIG，跟随用户调参
+PURE = CONFIG.JUDGE.PURE_WINDOW_MS
+FAR = CONFIG.JUDGE.FAR_WINDOW_MS
+IGNORE = CONFIG.JUDGE.TOO_EARLY_IGNORE_MS
 
 
 def test_judge_down_boundaries():
-    assert judge_down(T(-151), 0) is None          # 忽略
-    assert judge_down(T(-150), 0) == JudgmentType.LOST
-    assert judge_down(T(-100), 0) == JudgmentType.FAR
-    assert judge_down(T(-25), 0) == JudgmentType.PURE
-    assert judge_down(T(25), 0) == JudgmentType.PURE
-    assert judge_down(T(26), 0) == JudgmentType.FAR   # 超过 +25ms
-    assert judge_down(T(100), 0) == JudgmentType.FAR
-    assert judge_down(T(101), 0) is None              # 过晚，等待自动 LOST
+    assert judge_down(T(-IGNORE - 1), 0) is None  # 过早忽略
+    assert judge_down(T(-IGNORE), 0) == JudgmentType.LOST
+    assert judge_down(T(-FAR), 0) == JudgmentType.FAR
+    assert judge_down(T(-PURE), 0) == JudgmentType.PURE
+    assert judge_down(T(PURE), 0) == JudgmentType.PURE
+    assert judge_down(T(PURE + 1), 0) == JudgmentType.FAR
+    assert judge_down(T(FAR), 0) == JudgmentType.FAR
+    assert judge_down(T(FAR + 1), 0) is None      # 过晚，等待自动 LOST
 
 
 def test_judge_tail_boundaries():
-    assert judge_tail(T(-100), 0) == JudgmentType.PURE
-    assert judge_tail(T(-101), 0) == JudgmentType.LOST
-    assert judge_tail(T(100), 0) == JudgmentType.PURE
-    assert judge_tail(T(101), 0) == JudgmentType.LOST
+    assert judge_tail(T(-FAR), 0) == JudgmentType.PURE
+    assert judge_tail(T(-FAR - 1), 0) == JudgmentType.LOST
+    assert judge_tail(T(FAR), 0) == JudgmentType.PURE
+    assert judge_tail(T(FAR + 1), 0) == JudgmentType.LOST
 
 
 def test_is_overdue():
     from content.models import JudgmentUnit
     unit = JudgmentUnit(unit_id=0, note_id=0, lane=1, kind=JudgmentKind.SINGLE, target_time=T(1000))
-    assert not is_overdue(unit, T(1000) + T(100))
-    assert is_overdue(unit, T(1000) + T(101))
+    assert not is_overdue(unit, T(1000) + T(FAR))
+    assert is_overdue(unit, T(1000) + T(FAR + 1))
 
 
 # ---- input matcher ----
@@ -65,8 +69,8 @@ def test_matcher_no_note_ignores_down():
 
 def test_matcher_down_early_ignore():
     m = InputMatcher(build_units([_single(1, T(1000))]))
-    assert m.match_down(1, T(849)) is None       # -151ms -> 忽略
-    assert m.match_down(1, T(850)) is not None   # -150ms -> 匹配（judge 判 LOST）
+    assert m.match_down(1, T(1000 - IGNORE - 1)) is None   # 过早 -> 忽略
+    assert m.match_down(1, T(1000 - IGNORE)) is not None   # 边界 -> 匹配（judge 判 LOST）
 
 
 def test_matcher_long_flow():
@@ -106,9 +110,9 @@ def test_health():
     h = Health()
     assert h.value == CONFIG.JUDGE.START_HEALTH
     h.apply(JudgmentType.PURE)
-    assert h.value == CONFIG.JUDGE.START_HEALTH + 2
+    assert h.value == CONFIG.JUDGE.START_HEALTH + CONFIG.JUDGE.PURE_HEALTH
     h.apply(JudgmentType.FAR)
-    assert h.value == CONFIG.JUDGE.START_HEALTH + 2 + CONFIG.JUDGE.FAR_HEALTH
+    assert h.value == CONFIG.JUDGE.START_HEALTH + CONFIG.JUDGE.PURE_HEALTH + CONFIG.JUDGE.FAR_HEALTH
     for _ in range(100):
         h.apply(JudgmentType.LOST)
         if h.value == 0:

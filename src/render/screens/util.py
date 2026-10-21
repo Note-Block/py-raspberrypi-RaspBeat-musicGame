@@ -9,6 +9,13 @@ def format_score4(score: int) -> str:
     return f"{score:04d}"
 
 
+def format_score_result(score: int) -> str:
+    """结算分数 4 位：千位为 0 时用空格占位（987 -> ' 987'），非 0 显示（1000 -> '1000'）。"""
+    thousands = score // 1000
+    head = str(thousands) if thousands else " "
+    return f"{head}{score % 1000:03d}"
+
+
 def format_mmss(tick: int) -> str:
     """Game tick -> mm:ss。"""
     total_sec = int(tick_to_ms(tick) // 1000)

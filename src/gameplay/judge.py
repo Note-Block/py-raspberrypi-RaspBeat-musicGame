@@ -1,11 +1,11 @@
 """纯判定算法（不依赖硬件、不修改 framebuffer）。
 
-时间均为 Game tick（100us）。判定窗口：
-- PURE：|Δt| <= 25ms (250 tick)
-- FAR：25ms < |Δt| <= 100ms (1000 tick)
-- 过早 LOST：-150ms <= Δt < -100ms
-- 过早忽略：Δt < -150ms
-- 超过 +100ms 未按 -> 自动 LOST
+时间均为 Game tick（100us）。判定窗口（数值见 CONFIG.JUDGE）：
+- PURE：|Δt| <= PURE_WINDOW_MS
+- FAR：PURE_WINDOW_MS < |Δt| <= FAR_WINDOW_MS
+- 过早 LOST：-TOO_EARLY_IGNORE_MS <= Δt < -FAR_WINDOW_MS
+- 过早忽略：Δt < -TOO_EARLY_IGNORE_MS
+- 超过 +FAR_WINDOW_MS 未按 -> 自动 LOST
 - Tail 无 FAR，只有 PURE / LOST
 """
 from __future__ import annotations

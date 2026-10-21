@@ -46,8 +46,10 @@ def test_single_pure():
 
 def test_single_far():
     sess, fpga, _ = new_session([ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(1000))])
-    fpga.advance(1050)
-    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1050))
+    # 取 FAR 窗口正半区中间：+PURE ~ +FAR 之间
+    off = CONFIG.JUDGE.PURE_WINDOW_MS + (CONFIG.JUDGE.FAR_WINDOW_MS - CONFIG.JUDGE.PURE_WINDOW_MS) // 2
+    fpga.advance(1000 + off)
+    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000 + off))
     sess.tick()
     assert sess.far == 1
     assert sess.pure == 0
@@ -55,7 +57,7 @@ def test_single_far():
 
 def test_single_auto_lost():
     sess, fpga, _ = new_session([ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(1000))])
-    fpga.advance(1110)  # +110ms 未按
+    fpga.advance(1000 + CONFIG.JUDGE.FAR_WINDOW_MS + 10)  # 超过 FAR 窗口未按 -> 自动 LOST
     sess.tick()
     assert sess.lost == 1
     assert sess.health.value == CONFIG.JUDGE.START_HEALTH + CONFIG.JUDGE.LOST_HEALTH
@@ -79,7 +81,7 @@ def test_long_head_lost_forces_tail_lost():
     sess, fpga, _ = new_session([
         ChartNote(note_id=0, lane=1, type=NoteType.LONG, head_time=T(1000), tail_time=T(2000))
     ])
-    fpga.advance(1110)  # Head 超过 +100ms
+    fpga.advance(1000 + CONFIG.JUDGE.FAR_WINDOW_MS + 10)  # Head 超过 FAR 窗口未按
     sess.tick()
     assert sess.lost == 2  # Head LOST + Tail LOST
     assert sess.health.value == CONFIG.JUDGE.START_HEALTH + 2 * CONFIG.JUDGE.LOST_HEALTH
@@ -94,14 +96,15 @@ def test_early_down_ignored():
 
 
 def test_autoplay_jitter_play_b_full_run():
-    """模拟人（±150ms）：全曲跑完，P/F/L 混合且总和=判定单元数；血量归零不提前结束。"""
+    """模拟人（±(IGNORE+20)ms）：全曲跑完，P/F/L 混合且总和=判定单元数；血量归零不提前结束。"""
     import random
     from content.song_loader import load_song
     pkg = load_song("testSong").package
     random.seed(42)
     fpga = FakeFpgaLink()
+    jitter = CONFIG.JUDGE.TOO_EARLY_IGNORE_MS + 20  # 跨越 PURE/FAR/LOST 全部区间
     sess = GameSession(pkg, fpga, GameClock(), autoplay=True, start_delay_ms=0,
-                       autoplay_jitter_ms=150, invincible=True)
+                       autoplay_jitter_ms=jitter, invincible=True)
     sess.prepare()
     sess.start_playing()
     t = 0

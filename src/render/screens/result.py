@@ -12,7 +12,7 @@ from render.primitives import fill_rect_checker, line
 from render.marquee import Marquee
 from render.text_layout import draw_text, draw_text_rotated_cw_top_left
 from .base import ScreenBase
-from .util import format_score4
+from .util import format_score_result
 
 
 class ResultScreen(ScreenBase):
@@ -27,11 +27,17 @@ class ResultScreen(ScreenBase):
     def handle_event(self, event) -> Optional[StateChange]:
         if self._entered_ms is None:
             return None
-        # 成绩/截图保存完成后等待 3s，且仅 K5 按键返回
-        if self._now_ms - self._entered_ms < CONFIG.TIMING.RESULT_RETURN_DELAY_MS:
-            return None
-        if event.type is InputType.DOWN and event.key is Key.K5:
-            return StateChange(to_state=State.SONG_SELECT, payload={"return_to": self.app.return_song_id()})
+        if event.type is InputType.DOWN:
+            # K1~K4 任意一个：停止结算 BGM（不影响返回）
+            if event.key in (Key.K1, Key.K2, Key.K3, Key.K4):
+                if self.app is not None:
+                    self.app.result_music.stop()
+                return None
+            # 成绩/截图保存完成后等待 3s，且仅 K5 按键返回
+            if event.key is Key.K5 and \
+                    self._now_ms - self._entered_ms >= CONFIG.TIMING.RESULT_RETURN_DELAY_MS:
+                return StateChange(to_state=State.SONG_SELECT,
+                                   payload={"return_to": self.app.return_song_id()})
         return None
 
     def update(self, now_ms: int):
@@ -71,7 +77,7 @@ class ResultScreen(ScreenBase):
 
         # Grade / Score / Status
         draw_text(fb, result.grade.value, self.ctx.font_score_big, *ui.RESULT_GRADE_POS)
-        draw_text(fb, format_score4(result.score), self.ctx.font_score_num, *ui.RESULT_SCORE_POS)
+        draw_text(fb, format_score_result(result.score), self.ctx.font_score_num, *ui.RESULT_SCORE_POS)
         stat = self.ctx.image(CONFIG.PATHS.SCORE_STAT_DIR / f"{result.status.value}.png")
         if stat:
             blit(fb, stat, *ui.RESULT_STATUS_POS)
