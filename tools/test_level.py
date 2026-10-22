@@ -231,6 +231,16 @@ def main(argv) -> int:
                     last_ms = 0
                 elif action == "REPLAY":
                     print("  重新开始本关（REPLAY）")
+                    # 先关门（动画盖住暂停画面），门后清空谱面重建 Session，再开门
+                    close_t0 = time.monotonic()
+                    door.start_close(0)
+                    while not door.is_closed:
+                        cms = int((time.monotonic() - close_t0) * 1000)
+                        screen.render(fb)      # 旧画面冻结（暂停中的谱面）
+                        door.update(cms)
+                        door.render(fb)
+                        display.write(fb)
+                        time.sleep(0.01)
                     session.stop()
                     session = GameSession(pkg, fpga, clock, autoplay=autoplay,
                                           start_delay_ms=CONFIG.TIMING.START_DELAY_MS,
@@ -242,7 +252,6 @@ def main(argv) -> int:
                     screen = GameplayScreen(ctx, app)
                     pause_screen = PauseScreen(ctx, app)
                     # 重新经历 3s 准备：滑动门开门瞬间开始
-                    door.close_now()
                     prep_t0 = time.monotonic()
                     door.start_open(0)
                     while time.monotonic() - prep_t0 < CONFIG.TIMING.PREPARE_MS / 1000.0:

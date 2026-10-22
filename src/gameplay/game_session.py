@@ -93,6 +93,7 @@ class GameSession:
 
     def prepare(self) -> None:
         self.fpga.prepare_game()
+        self.clock.reset()  # 新 Session：游戏时钟归零（避免残留上一局的 game_tick）
         self.scheduler.reset()
         # 预装首批音频事件（GameTime=0 起的 3s lookahead）
         self.scheduler.update(0, self._status())

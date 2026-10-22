@@ -119,27 +119,32 @@ def test_pause_menu_flow(tmp_path, monkeypatch):
     fpga.inject_input(Key.K2, InputType.DOWN)     # 确认 REPLAY
     fpga.inject_input(Key.K2, InputType.UP)
     rt.step(1100)
-    assert rt.sm.state is State.GAME_PREPARE
+    assert rt.sm.state is State.GAME_PREPARE      # 进入准备态（先关门动画，旧 Session 保留）
+    d = CONFIG.DOOR.DURATION_MS
+    rt.step(1200)                                 # 开始关门动画
+    assert rt.door.animating
+    rt.step(1200 + d + 100)                       # 门关好：停止旧 Session、重建并开门
     assert rt.session.pure == 0 and rt.session.state == GameSession.PREPARE
-    rt.step(1200)
-    rt.step(4300)                                 # 重新经历 3s 准备
+    assert rt.door.animating                      # 开门动画进行中
+    rt.step(1300 + d + 100)
+    rt.step(1300 + d + 100 + 3200)                # 重新经历 3s 准备
     assert rt.sm.state is State.PLAYING
 
     # 再次暂停 -> BACK TO MENU
     fpga.inject_input(Key.K5, InputType.DOWN)
     fpga.advance(600)
-    rt.step(4500)
+    rt.step(1300 + d + 100 + 3400)
     assert rt.sm.state is State.PAUSE
     fpga.inject_input(Key.K1, InputType.DOWN)
     fpga.inject_input(Key.K1, InputType.UP)
-    rt.step(4600)
+    rt.step(1300 + d + 100 + 3500)
     fpga.inject_input(Key.K1, InputType.DOWN)
     fpga.inject_input(Key.K1, InputType.UP)
-    rt.step(4700)
+    rt.step(1300 + d + 100 + 3600)
     assert rt.sm.screen.index == 2
     fpga.inject_input(Key.K2, InputType.DOWN)
     fpga.inject_input(Key.K2, InputType.UP)
-    rt.step(4800)
+    rt.step(1300 + d + 100 + 3700)
     assert rt.sm.state is State.SONG_SELECT
     assert rt.session is None
     rt.close()

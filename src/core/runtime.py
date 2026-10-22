@@ -44,6 +44,9 @@ class Runtime:
         self._door_armed = False          # 关卡加载完成，待开门
         self._finish_pending = False      # 关卡已结束，等待门关上后进入结算
         self._result_shot_pending = False  # 等门全开后再保存截图
+        self._replay_pending = False      # REPLAY：等待关门动画完成再重建 Session
+        self._replay_close_started = False
+        self._replay_song_id: Optional[str] = None
         self._current_song_id: Optional[str] = None
         self._return_song_id: Optional[str] = RANDOM_ENTRY
         self.shutdown = False
@@ -55,7 +58,12 @@ class Runtime:
         if to_state is State.GAME_PREPARE:
             self._return_song_id = payload.get("return_to", self._current_song_id or RANDOM_ENTRY)
             song_id = payload.get("song_id") or self._current_song_id
-            # REPLAY：停止旧 Session（清状态/音频），重新准备当前关卡
+            if payload.get("replay"):
+                # REPLAY：先关门动画（盖住暂停画面），门关好后在 step 中重建 Session 并开门
+                self._replay_pending = True
+                self._replay_close_started = False
+                self._replay_song_id = song_id
+                return
             self._stop_session()
             self._start_game(song_id)
             # 进入关卡即盖上滑动门；加载完成后在首个 step 开门
@@ -211,6 +219,19 @@ class Runtime:
     def _step_game(self, now_ms: int) -> None:
         state = self.sm.state
         if state is State.GAME_PREPARE:
+            if self._replay_pending:
+                # REPLAY：先关门（动画），门关好后停止旧 Session、重建新 Session 再开门
+                if not self._replay_close_started:
+                    self._replay_close_started = True
+                    self.door.start_close(now_ms)
+                elif self.door.is_closed:
+                    self._replay_pending = False
+                    self._replay_close_started = False
+                    self._stop_session()
+                    self._start_game(self._replay_song_id or self._current_song_id)
+                    self._replay_song_id = None
+                    self.door.start_open(now_ms)
+                return
             if self._door_armed and self.door.is_closed:
                 # 加载完成：开门动画开始的瞬间开始关卡（进入准备阶段）
                 self._door_armed = False
