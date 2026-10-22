@@ -112,8 +112,8 @@ def test_pause_menu_flow(tmp_path, monkeypatch):
     fpga.advance(600)
     rt.step(900)
     assert rt.sm.state is State.PAUSE
-    fpga.inject_input(Key.K1, InputType.DOWN)     # 下移选择 REPLAY
-    fpga.inject_input(Key.K1, InputType.UP)
+    fpga.inject_input(Key.K4, InputType.DOWN)     # 下移选择 REPLAY
+    fpga.inject_input(Key.K4, InputType.UP)
     rt.step(1000)
     assert rt.sm.screen.index == 1
     fpga.inject_input(Key.K2, InputType.DOWN)     # 确认 REPLAY
@@ -135,11 +135,11 @@ def test_pause_menu_flow(tmp_path, monkeypatch):
     fpga.advance(600)
     rt.step(1300 + d + 100 + 3400)
     assert rt.sm.state is State.PAUSE
-    fpga.inject_input(Key.K1, InputType.DOWN)
-    fpga.inject_input(Key.K1, InputType.UP)
+    fpga.inject_input(Key.K4, InputType.DOWN)
+    fpga.inject_input(Key.K4, InputType.UP)
     rt.step(1300 + d + 100 + 3500)
-    fpga.inject_input(Key.K1, InputType.DOWN)
-    fpga.inject_input(Key.K1, InputType.UP)
+    fpga.inject_input(Key.K4, InputType.DOWN)
+    fpga.inject_input(Key.K4, InputType.UP)
     rt.step(1300 + d + 100 + 3600)
     assert rt.sm.screen.index == 2
     fpga.inject_input(Key.K2, InputType.DOWN)

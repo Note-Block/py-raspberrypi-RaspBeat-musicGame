@@ -210,7 +210,7 @@ def test_k5_hold_requests_pause():
     fpga.advance(CONFIG.TIMING.PAUSE_HOLD_MS + 100)
     sess.tick()
     assert sess.pause_requested
-    assert sess.pause_request_tick == T(700)
+    assert sess.pause_request_tick == fpga.game_tick  # 暂停触发于当前 FPGA 时间
     # UP 后再无触发
     sess.pause_requested = False
     fpga.inject_input(Key.K5, InputType.UP)
@@ -236,9 +236,9 @@ def test_pause_judges_held_long_tail():
     sess.tick()
     assert sess.pure == 1  # Head
     assert sess.matcher.active_tail(1) is not None
-    # K5 按住 500ms -> 暂停触发于 tail 时刻
-    fpga.advance(1100)
-    fpga.inject_input(Key.K5, InputType.DOWN)          # game_tick=T(2100)
+    # K5 按住 PAUSE_HOLD_MS -> 暂停触发于 tail 时刻
+    fpga.advance(1400)
+    fpga.inject_input(Key.K5, InputType.DOWN)          # game_tick=T(2400)
     fpga.advance(CONFIG.TIMING.PAUSE_HOLD_MS)
     sess.tick()
     assert sess.pause_requested
@@ -257,8 +257,8 @@ def test_resume_requires_release_before_new_down():
     fpga.advance(1000)
     fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000))
     sess.tick()
-    # K5 长按暂停（tail 判定 PURE）
-    fpga.advance(1100)
+    # K5 长按暂停（tail 判定 PURE：暂停时刻 = tail 时刻）
+    fpga.advance(1400)
     fpga.inject_input(Key.K5, InputType.DOWN)
     fpga.advance(CONFIG.TIMING.PAUSE_HOLD_MS)
     sess.tick()

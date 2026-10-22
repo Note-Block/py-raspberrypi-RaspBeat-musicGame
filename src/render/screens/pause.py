@@ -27,9 +27,9 @@ class PauseScreen(ScreenBase):
     def handle_event(self, event) -> Optional[StateChange]:
         if event.type is not InputType.DOWN:
             return None
-        if event.key is Key.K1:
+        if event.key is Key.K4:
             self.index = min(len(OPTIONS) - 1, self.index + 1)
-        elif event.key is Key.K4:
+        elif event.key is Key.K1:
             self.index = max(0, self.index - 1)
         elif event.key in (Key.K2, Key.K3):
             choice = OPTIONS[self.index]

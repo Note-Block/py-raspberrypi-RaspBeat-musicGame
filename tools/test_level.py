@@ -19,7 +19,7 @@
     --no-autoplay       无自动演奏（真实按键），血量归零正常结束（会死）
 
 游戏内：
-    按住 K5 500ms       进入暂停菜单
+    按住 K5 200ms       进入暂停菜单
     暂停菜单            K1/K4 上下选择，K2/K3 确认
                         CONTINUE 继续 / REPLAY 重开本关 / BACK TO MENU 返回
 """
