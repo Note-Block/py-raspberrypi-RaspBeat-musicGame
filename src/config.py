@@ -63,7 +63,7 @@ class _Timing:
 
 class _Door:
     """滑动门过场（res/gameReady 的 L/R 门，可复用）。"""
-    DURATION_MS = 200              # 开关门动画时长
+    DURATION_MS = 800              # 开关门动画时长
     EASING_OPEN = "QUINTIC_IN"     # 打开：慢变快
     EASING_CLOSE = "QUINTIC_OUT"   # 关闭：快变慢
     OPEN_OFFSET_L_PX = 85          # 左门打开时向左移出距离
