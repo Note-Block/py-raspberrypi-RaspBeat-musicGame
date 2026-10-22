@@ -1,4 +1,5 @@
 """Runtime 集成测试：完整状态机流转（FakeFpgaLink + FakeDisplay）。"""
+from config import CONFIG
 from content.models import InputType, Key, State
 from core.runtime import Runtime
 from hardware.display_i2c import FakeDisplay
@@ -36,11 +37,11 @@ def test_full_state_flow(tmp_path, monkeypatch):
     assert rt.sm.state is State.PLAYING
 
     # 快进过整首歌（无输入，全部自动 LOST）-> 血量归零直接失败
-    # 关卡结束先关门（200ms），门关好后进入 RESULT 并开门
+    # 关卡结束先关门（DOOR.DURATION_MS），门关好后进入 RESULT 并开门
     fpga.advance(40000)
     rt.step(4000)
     assert rt.sm.state is State.PLAYING          # 关门动画中，尚未进入结算
-    rt.step(4300)
+    rt.step(4000 + CONFIG.DOOR.DURATION_MS + 100)
     assert rt.sm.state is State.RESULT
     assert rt.current_result is not None
     assert rt.current_result.song_id == "testSong"

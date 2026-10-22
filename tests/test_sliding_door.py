@@ -51,16 +51,17 @@ def test_open_renders_nothing():
 
 def test_open_moves_slow_then_fast():
     """开门 QUINTIC_IN（慢变快）：u=0.25 时几乎没动，u=0.75 时已开出缝隙。"""
+    dur = CONFIG.DOOR.DURATION_MS
     d = _door()
     d.close_now()
     d.start_open(1000)
-    d.update(1050)  # u = 0.25 -> progress = 1 - 0.25^5 ≈ 0.999（几乎没动）
+    d.update(1000 + dur // 4)  # u = 0.25 -> progress = 1 - 0.25^5 ≈ 0.999（几乎没动）
     assert d._progress > 0.99
     fb = Framebuffer()
     d.render(fb)
     assert fb.get_pixel(66, 32) == 1   # 中缝仍被覆盖（慢启动）
 
-    d.update(1150)  # u = 0.75 -> progress = 1 - 0.75^5 ≈ 0.763
+    d.update(1000 + 3 * dur // 4)  # u = 0.75 -> progress = 1 - 0.75^5 ≈ 0.763
     assert 0.75 < d._progress < 0.78
     fb = Framebuffer()
     d.render(fb)
@@ -73,15 +74,16 @@ def test_open_moves_slow_then_fast():
 
 def test_close_moves_fast_then_slow():
     """关门 QUINTIC_OUT（快变慢）：u=0.25 时已基本合上，u=0.75 时完全合上。"""
+    dur = CONFIG.DOOR.DURATION_MS
     d = _door()
     d.start_close(1000)
-    d.update(1050)  # u = 0.25 -> progress = 1 - 0.75^5 ≈ 0.763（快速合上）
+    d.update(1000 + dur // 4)  # u = 0.25 -> progress = 1 - 0.75^5 ≈ 0.763（快速合上）
     assert 0.75 < d._progress < 0.78
     fb = Framebuffer()
     d.render(fb)
     assert fb.get_pixel(66, 32) == 0   # 中缝只剩 66..78 未覆盖
 
-    d.update(1150)  # u = 0.75 -> progress ≈ 0.999（几乎全关）
+    d.update(1000 + 3 * dur // 4)  # u = 0.75 -> progress ≈ 0.999（几乎全关）
     assert d._progress > 0.99
     fb = Framebuffer()
     d.render(fb)
