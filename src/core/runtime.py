@@ -55,6 +55,8 @@ class Runtime:
         if to_state is State.GAME_PREPARE:
             self._return_song_id = payload.get("return_to", self._current_song_id or RANDOM_ENTRY)
             song_id = payload.get("song_id") or self._current_song_id
+            # REPLAY：停止旧 Session（清状态/音频），重新准备当前关卡
+            self._stop_session()
             self._start_game(song_id)
             # 进入关卡即盖上滑动门；加载完成后在首个 step 开门
             self.door.close_now()
@@ -228,9 +230,16 @@ class Runtime:
                     # 关卡结束：先关门，门关好后再进入结算
                     self._finish_pending = True
                     self.door.start_close(now_ms)
+                elif self.session.pause_requested:
+                    # K5 长按 500ms：进入暂停（长键 Tail 按暂停时刻判定）
+                    self.session.pause(self.session.pause_request_tick)
+                    self.sm.transition(State.PAUSE)
         elif state is State.PAUSE:
             events, _ = self.fpga.poll()
             for e in events:
+                # 暂停前按住的键不路由给暂停菜单（输入重新武装）
+                if self.session is not None and not self.session.track_pause_input(e):
+                    continue
                 self.sm.handle_event(e)
             self.sm.update(now_ms)
 

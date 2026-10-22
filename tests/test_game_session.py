@@ -199,3 +199,80 @@ def test_normal_play_dies_on_zero_health():
         if sess.state == GameSession.ENDED and t < max_ms - 1000:
             ended_early = True
     assert ended_early  # 血量归零提前结束（远早于歌曲自然结束）
+
+
+# ---- 暂停 ----
+
+def test_k5_hold_requests_pause():
+    sess, fpga, _ = new_session([ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(5000))])
+    fpga.inject_input(Key.K5, InputType.DOWN, game_tick=T(100))
+    fpga.advance(100)
+    fpga.advance(CONFIG.TIMING.PAUSE_HOLD_MS + 100)
+    sess.tick()
+    assert sess.pause_requested
+    assert sess.pause_request_tick == T(700)
+    # UP 后再无触发
+    sess.pause_requested = False
+    fpga.inject_input(Key.K5, InputType.UP)
+    fpga.advance(600)
+    sess.tick()
+    assert not sess.pause_requested
+
+
+def test_k5_short_press_no_pause():
+    sess, fpga, _ = new_session([ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(5000))])
+    fpga.inject_input(Key.K5, InputType.DOWN, game_tick=T(100))
+    fpga.advance(CONFIG.TIMING.PAUSE_HOLD_MS - 100)
+    sess.tick()
+    assert not sess.pause_requested
+
+
+def test_pause_judges_held_long_tail():
+    """暂停瞬间仍在 HOLDING 的长键：以暂停时刻判定 Tail。"""
+    sess, fpga, _ = new_session([ChartNote(note_id=0, lane=1, type=NoteType.LONG,
+                                           head_time=T(1000), tail_time=T(2600))])
+    fpga.advance(1000)
+    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000))
+    sess.tick()
+    assert sess.pure == 1  # Head
+    assert sess.matcher.active_tail(1) is not None
+    # K5 按住 500ms -> 暂停触发于 tail 时刻
+    fpga.advance(1100)
+    fpga.inject_input(Key.K5, InputType.DOWN)          # game_tick=T(2100)
+    fpga.advance(CONFIG.TIMING.PAUSE_HOLD_MS)
+    sess.tick()
+    assert sess.pause_requested
+    sess.pause(sess.pause_request_tick)                # T(2600)
+    assert sess.matcher.active_tail(1) is None
+    assert sess.pure == 2                              # Tail PURE
+    assert sess.state == GameSession.PAUSE
+
+
+def test_resume_requires_release_before_new_down():
+    """暂停前按住的键：恢复后必须先释放，再产生新的 DOWN。"""
+    sess, fpga, _ = new_session([
+        ChartNote(note_id=0, lane=1, type=NoteType.LONG, head_time=T(1000), tail_time=T(2600)),
+        ChartNote(note_id=1, lane=1, type=NoteType.SINGLE, head_time=T(2800)),
+    ])
+    fpga.advance(1000)
+    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000))
+    sess.tick()
+    # K5 长按暂停（tail 判定 PURE）
+    fpga.advance(1100)
+    fpga.inject_input(Key.K5, InputType.DOWN)
+    fpga.advance(CONFIG.TIMING.PAUSE_HOLD_MS)
+    sess.tick()
+    sess.pause(sess.pause_request_tick)
+    assert sess.pure == 2
+    sess.resume()
+    # 暂停期间仍按住 K1：恢复后第一个 K1 DOWN 视为遗留，不判定
+    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(2600))
+    sess.tick()
+    assert sess.pure == 2 and sess.far == 0 and sess.lost == 0
+    # 释放后重新按下：正常判定（-100ms -> FAR 或 PURE，按窗口）
+    fpga.inject_input(Key.K1, InputType.UP, game_tick=T(2700))
+    sess.tick()
+    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(2800))
+    sess.tick()
+    assert sess.pure == 3
+    assert sess.health.value == CONFIG.JUDGE.START_HEALTH + 3 * CONFIG.JUDGE.PURE_HEALTH

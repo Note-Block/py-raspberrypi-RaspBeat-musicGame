@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import random
 from dataclasses import replace
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from config import CONFIG, ms_to_tick
 from content.models import (
     ChartNote, GameResult, Grade, InputEvent, InputType, JudgmentDisplay, JudgmentType,
-    LifeState, NoteType, SongPackage, VisualState,
+    Key, LifeState, NoteType, SongPackage, VisualState,
 )
 from audio.audio_scheduler import AudioScheduler
 from audio.voice_allocator import allocate_voices
@@ -82,6 +82,12 @@ class GameSession:
         self.result: Optional[GameResult] = None
         self._prepare_start_ms: Optional[int] = None
         self._auto_jitter: Dict[int, int] = {}  # 模拟人：unit_id -> 固定抖动（每单元只采样一次）
+        # 暂停相关：K5 长按检测（FPGA 时间戳计算按住时长）与按键重新武装
+        self._k5_down_tick: Optional[int] = None
+        self._keys_down: Set[int] = set()        # K1~K4 当前物理按下
+        self._waiting_release: Set[int] = set()  # 暂停前按住的键，恢复后必须先释放
+        self.pause_requested = False
+        self.pause_request_tick = 0
 
     # ---- 生命周期 ----
 
@@ -111,6 +117,10 @@ class GameSession:
         self.fpga.pause_game()
         self.clock.pause()
         self.state = self.PAUSE
+        # 记录暂停瞬间仍按住的键：恢复后该键必须先释放，再产生新的 DOWN
+        self._waiting_release = set(self._keys_down)
+        self._k5_down_tick = None   # 触发暂停的长按重新武装
+        self.pause_requested = False
         for lane in range(1, 5):
             tail = self.matcher.active_tail(lane)
             if tail is not None and tail.judgment_state is None:
@@ -120,6 +130,19 @@ class GameSession:
         self.fpga.resume_game()
         self.clock.resume()
         self.state = self.PLAYING
+
+    def track_pause_input(self, event: InputEvent) -> bool:
+        """PAUSE 期间的按键簿记。返回 True 表示事件可路由给暂停菜单。"""
+        lane = event.key.value
+        if lane in (1, 2, 3, 4):
+            if event.type is InputType.UP:
+                self._keys_down.discard(lane)
+                self._waiting_release.discard(lane)
+                return False  # UP 不路由给暂停菜单
+            if lane in self._waiting_release:
+                return False  # 暂停前按住的键：此 DOWN 视为遗留
+            self._keys_down.add(lane)
+        return True
 
     def stop(self) -> None:
         self.fpga.stop_game()
@@ -133,6 +156,19 @@ class GameSession:
         self.clock.update_system_tick(status.system_tick)
         self.clock.set_game_tick(status.game_tick)
         now = status.game_tick
+
+        # K5 长按暂停检测：按住时长用 FPGA 时间戳计算（非 wall clock）
+        for event in events:
+            if event.key is Key.K5:
+                if event.type is InputType.DOWN:
+                    self._k5_down_tick = event.game_tick
+                elif self._k5_down_tick is not None:
+                    self._k5_down_tick = None
+        if (self._k5_down_tick is not None
+                and now - self._k5_down_tick >= ms_to_tick(CONFIG.TIMING.PAUSE_HOLD_MS)):
+            self.pause_request_tick = now
+            self.pause_requested = True
+            self._k5_down_tick = None  # 触发后重新武装
 
         if self.autoplay:
             # 自动演奏：所有 Key 在到达 target 时自动 PURE（不读按键、不做判定/扣血）
@@ -194,6 +230,14 @@ class GameSession:
 
     def process_input(self, event: InputEvent) -> None:
         lane = event.key.value
+        if lane in (1, 2, 3, 4):
+            if event.type is InputType.DOWN:
+                if lane in self._waiting_release:
+                    return  # 暂停前按住未释放：忽略此 DOWN
+                self._keys_down.add(lane)
+            else:  # UP
+                self._keys_down.discard(lane)
+                self._waiting_release.discard(lane)
         if event.type is InputType.DOWN:
             head = self.matcher.match_down(lane, event.game_tick)
             if head is not None:

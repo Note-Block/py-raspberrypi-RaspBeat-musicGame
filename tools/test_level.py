@@ -17,6 +17,11 @@
     --fake              使用 FakeFpgaLink/FakeDisplay（无硬件环境）
     --debug             每 1s 打印 game_tick/进度
     --no-autoplay       无自动演奏（真实按键），血量归零正常结束（会死）
+
+游戏内：
+    按住 K5 500ms       进入暂停菜单
+    暂停菜单            K1/K4 上下选择，K2/K3 确认
+                        CONTINUE 继续 / REPLAY 重开本关 / BACK TO MENU 返回
 """
 from __future__ import annotations
 
@@ -34,10 +39,11 @@ from gameplay.game_session import GameSession  # noqa: E402
 from render.framebuffer import Framebuffer  # noqa: E402
 from render.screens.base import RenderContext  # noqa: E402
 from render.screens.gameplay import GameplayScreen  # noqa: E402
+from render.screens.pause import PauseScreen  # noqa: E402
 from render.screens.result import ResultScreen  # noqa: E402
 from render.sliding_door import SlidingDoor  # noqa: E402
 from audio.result_music import ResultMusicPlayer  # noqa: E402
-from content.models import InputType  # noqa: E402
+from content.models import InputType, State  # noqa: E402
 
 PLAY_MODES = {
     "A": "全 PURE 自动演奏",
@@ -54,6 +60,9 @@ class _PlayApp:
 
     def current_snapshot(self):
         return self.session.snapshot()
+
+    def pause_game_music(self):
+        self.session.fpga.pause_game()
 
 
 class _ResultApp:
@@ -98,6 +107,35 @@ def parse_args(argv):
             song_id = a
         i += 1
     return song_id, use_fake, play_mode, silence, score_silence, debug
+
+
+def _pause_phase(session, pause_screen, screen, fb, display, fpga, use_fake) -> str:
+    """暂停菜单循环。返回 "CONTINUE" / "REPLAY" / "BACK_TO_MENU"。"""
+    pause_screen.enter()
+    t0 = time.monotonic()
+    last_ms = 0
+    while True:
+        now_ms = int((time.monotonic() - t0) * 1000)
+        if use_fake:
+            fpga.advance(now_ms - last_ms)   # 暂停中 game_tick 不推进（FakeFpgaLink 已 paused）
+            last_ms = now_ms
+        events, _ = fpga.poll()
+        for e in events:
+            # 暂停前按住的键不路由给暂停菜单（输入重新武装）
+            if not session.track_pause_input(e):
+                continue
+            sc = pause_screen.handle_event(e)
+            if sc is not None:
+                if sc.to_state is State.PLAYING:
+                    return "CONTINUE"
+                if sc.to_state is State.GAME_PREPARE:
+                    return "REPLAY"
+                return "BACK_TO_MENU"
+        # 冻结的游戏画面 < 暂停图层
+        screen.render(fb)
+        pause_screen.render(fb)
+        display.write(fb)
+        time.sleep(0.01)
 
 
 def main(argv) -> int:
@@ -146,6 +184,7 @@ def main(argv) -> int:
 
     app = _PlayApp(session)
     screen = GameplayScreen(ctx, app)
+    pause_screen = PauseScreen(ctx, app)
 
     mode = PLAY_MODES[play_mode] + ("（静音）" if silence else "")
     print(f"播放 {song_id}「{pkg.meta.title}」：{mode}，Ctrl+C 退出")
@@ -173,12 +212,54 @@ def main(argv) -> int:
     completed = False
     final_now_ms = 0
     try:
-        while session.state != GameSession.ENDED:
+        while True:
+            if session.state == GameSession.ENDED:
+                completed = True
+                break
             now_ms = int((time.monotonic() - t0) * 1000)
             if use_fake:
                 fpga.advance(now_ms - last_ms)   # 无硬件：wall clock 推进假 FPGA 时间
                 last_ms = now_ms
             session.tick()
+            if session.pause_requested:
+                # K5 长按 500ms：进入暂停菜单
+                session.pause(session.pause_request_tick)
+                action = _pause_phase(session, pause_screen, screen, fb, display, fpga, use_fake)
+                if action == "CONTINUE":
+                    session.resume()
+                    t0 = time.monotonic()
+                    last_ms = 0
+                elif action == "REPLAY":
+                    print("  重新开始本关（REPLAY）")
+                    session.stop()
+                    session = GameSession(pkg, fpga, clock, autoplay=autoplay,
+                                          start_delay_ms=CONFIG.TIMING.START_DELAY_MS,
+                                          autoplay_jitter_ms=JITTER_MS[play_mode],
+                                          mute=silence, invincible=invincible)
+                    session.prepare()
+                    session.begin_prepare(0)
+                    app = _PlayApp(session)
+                    screen = GameplayScreen(ctx, app)
+                    pause_screen = PauseScreen(ctx, app)
+                    # 重新经历 3s 准备：滑动门开门瞬间开始
+                    door.close_now()
+                    prep_t0 = time.monotonic()
+                    door.start_open(0)
+                    while time.monotonic() - prep_t0 < CONFIG.TIMING.PREPARE_MS / 1000.0:
+                        pms = int((time.monotonic() - prep_t0) * 1000)
+                        screen.update(pms)
+                        screen.render(fb)
+                        door.update(pms)
+                        door.render(fb)
+                        display.write(fb)
+                        time.sleep(0.02)
+                    session.start_playing()
+                    t0 = time.monotonic()
+                    last_ms = 0
+                    last_debug = 0.0
+                else:  # BACK_TO_MENU
+                    print("  返回选歌（test_level 无选歌界面，退出关卡）")
+                    break
             screen.update(now_ms)
             screen.render(fb)
             door.update(now_ms)
@@ -191,7 +272,6 @@ def main(argv) -> int:
                     print(f"  t={now_s:.1f}s game_tick={clock.current_game_tick} "
                           f"pure={session.pure} health={session.health.value}")
             time.sleep(0.005)
-        completed = True
         final_now_ms = int((time.monotonic() - t0) * 1000)
     except KeyboardInterrupt:
         print("已退出")

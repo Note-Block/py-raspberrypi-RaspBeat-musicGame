@@ -2,6 +2,7 @@
 from config import CONFIG
 from content.models import InputType, Key, State
 from core.runtime import Runtime
+from gameplay.game_session import GameSession
 from hardware.display_i2c import FakeDisplay
 from hardware.fpga_link import FakeFpgaLink
 from storage.grade_store import GradeStore
@@ -67,4 +68,78 @@ def test_song_select_navigation_bounds(tmp_path):
         fpga.inject_input(Key.K4, InputType.DOWN)
         rt.step(0)
     assert screen.index == 0
+    rt.close()
+
+
+def test_pause_menu_flow(tmp_path, monkeypatch):
+    """暂停菜单：K5 长按暂停 → CONTINUE / REPLAY / BACK TO MENU。"""
+    monkeypatch.setattr("core.runtime.save_screenshot", lambda fb, song_id: None)
+    fpga = FakeFpgaLink()
+    rt = Runtime(fpga, FakeDisplay(), grade_store=GradeStore(tmp_path / "grade.json"))
+    rt.boot()
+    fpga.inject_input(Key.K1, InputType.DOWN)
+    rt.step(0)
+    screen = rt.sm.screen
+    target = screen.entries.index("testSong")
+    for _ in range(target):
+        fpga.inject_input(Key.K1, InputType.DOWN)
+        rt.step(0)
+    fpga.inject_input(Key.K2, InputType.DOWN)
+    rt.step(0)
+    rt.step(0)
+    rt.step(3000)
+    assert rt.sm.state is State.PLAYING
+
+    # K5 按住 600ms -> PAUSE；暂停期间 Game Time 冻结
+    fpga.inject_input(Key.K5, InputType.DOWN)     # event at game_tick=0
+    fpga.advance(600)
+    rt.step(600)
+    assert rt.sm.state is State.PAUSE
+    frozen = fpga.game_tick
+    fpga.advance(5000)
+    rt.step(650)
+    assert fpga.game_tick == frozen               # Game Time 不推进
+
+    # CONTINUE（默认选项，K2 确认；按下+释放）
+    fpga.inject_input(Key.K2, InputType.DOWN)
+    fpga.inject_input(Key.K2, InputType.UP)
+    rt.step(700)
+    assert rt.sm.state is State.PLAYING
+    assert rt.session.state == GameSession.PLAYING
+
+    # 再次暂停 -> REPLAY：新 Session 状态清零，重新 3s 准备
+    fpga.inject_input(Key.K5, InputType.DOWN)
+    fpga.advance(600)
+    rt.step(900)
+    assert rt.sm.state is State.PAUSE
+    fpga.inject_input(Key.K1, InputType.DOWN)     # 下移选择 REPLAY
+    fpga.inject_input(Key.K1, InputType.UP)
+    rt.step(1000)
+    assert rt.sm.screen.index == 1
+    fpga.inject_input(Key.K2, InputType.DOWN)     # 确认 REPLAY
+    fpga.inject_input(Key.K2, InputType.UP)
+    rt.step(1100)
+    assert rt.sm.state is State.GAME_PREPARE
+    assert rt.session.pure == 0 and rt.session.state == GameSession.PREPARE
+    rt.step(1200)
+    rt.step(4300)                                 # 重新经历 3s 准备
+    assert rt.sm.state is State.PLAYING
+
+    # 再次暂停 -> BACK TO MENU
+    fpga.inject_input(Key.K5, InputType.DOWN)
+    fpga.advance(600)
+    rt.step(4500)
+    assert rt.sm.state is State.PAUSE
+    fpga.inject_input(Key.K1, InputType.DOWN)
+    fpga.inject_input(Key.K1, InputType.UP)
+    rt.step(4600)
+    fpga.inject_input(Key.K1, InputType.DOWN)
+    fpga.inject_input(Key.K1, InputType.UP)
+    rt.step(4700)
+    assert rt.sm.screen.index == 2
+    fpga.inject_input(Key.K2, InputType.DOWN)
+    fpga.inject_input(Key.K2, InputType.UP)
+    rt.step(4800)
+    assert rt.sm.state is State.SONG_SELECT
+    assert rt.session is None
     rt.close()
