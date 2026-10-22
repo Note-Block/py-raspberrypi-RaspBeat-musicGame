@@ -35,6 +35,7 @@ from render.framebuffer import Framebuffer  # noqa: E402
 from render.screens.base import RenderContext  # noqa: E402
 from render.screens.gameplay import GameplayScreen  # noqa: E402
 from render.screens.result import ResultScreen  # noqa: E402
+from render.sliding_door import SlidingDoor  # noqa: E402
 from audio.result_music import ResultMusicPlayer  # noqa: E402
 from content.models import InputType  # noqa: E402
 
@@ -105,14 +106,7 @@ def main(argv) -> int:
         print(f"未知 -play 模式 {play_mode}（支持 A/B/C）")
         return 2
 
-    result = load_song(song_id)
-    if not result.is_valid or result.package is None:
-        print(f"歌曲 {song_id} 加载失败：")
-        for e in result.errors:
-            print(f"  {e}")
-        return 1
-    pkg = result.package
-
+    # 先初始化硬件与渲染上下文：滑动门要在加载之前盖上
     if use_fake:
         from hardware.display_i2c import FakeDisplay
         from hardware.fpga_link import FakeFpgaLink
@@ -125,6 +119,21 @@ def main(argv) -> int:
         display = I2cDisplay()
         display.init()
 
+    ctx = RenderContext()
+    fb = Framebuffer()
+    door = SlidingDoor(ctx)
+    door.close_now()
+    door.render(fb)
+    display.write(fb)
+
+    result = load_song(song_id)
+    if not result.is_valid or result.package is None:
+        print(f"歌曲 {song_id} 加载失败：")
+        for e in result.errors:
+            print(f"  {e}")
+        return 1
+    pkg = result.package
+
     clock = GameClock()
     autoplay = play_mode in ("A", "B")
     invincible = play_mode in ("A", "B", "C")  # A/B/C 血量归零不结束；NONE 会死
@@ -135,22 +144,24 @@ def main(argv) -> int:
     session.prepare()
     session.begin_prepare(0)
 
-    ctx = RenderContext()
     app = _PlayApp(session)
     screen = GameplayScreen(ctx, app)
-    fb = Framebuffer()
 
     mode = PLAY_MODES[play_mode] + ("（静音）" if silence else "")
     print(f"播放 {song_id}「{pkg.meta.title}」：{mode}，Ctrl+C 退出")
     print(f"  谱面音符={len(pkg.chart_notes)} 音乐事件={len(session.audio_events)} "
           f"时长={pkg.total_ms/1000:.1f}s")
 
-    # 3s 准备（game_tick=0，仅显示轨道线与 GUI）
+    # 3s 准备（game_tick=0，仅显示轨道线与 GUI）。
+    # 开门动画开始的瞬间同时开始关卡（准备阶段）。
     prep_t0 = time.monotonic()
+    door.start_open(0)
     while time.monotonic() - prep_t0 < CONFIG.TIMING.PREPARE_MS / 1000.0:
         now_ms = int((time.monotonic() - prep_t0) * 1000)
         screen.update(now_ms)
         screen.render(fb)
+        door.update(now_ms)
+        door.render(fb)
         display.write(fb)
         time.sleep(0.02)
 
@@ -160,6 +171,7 @@ def main(argv) -> int:
     last_ms = 0
     last_debug = 0.0
     completed = False
+    final_now_ms = 0
     try:
         while session.state != GameSession.ENDED:
             now_ms = int((time.monotonic() - t0) * 1000)
@@ -169,6 +181,8 @@ def main(argv) -> int:
             session.tick()
             screen.update(now_ms)
             screen.render(fb)
+            door.update(now_ms)
+            door.render(fb)
             display.write(fb)
             if debug:
                 now_s = time.monotonic() - t0
@@ -178,17 +192,30 @@ def main(argv) -> int:
                           f"pure={session.pure} health={session.health.value}")
             time.sleep(0.005)
         completed = True
+        final_now_ms = int((time.monotonic() - t0) * 1000)
     except KeyboardInterrupt:
         print("已退出")
     finally:
         session.stop()
 
-    # ---- 结算阶段：统计 + 循环 BGM + Result 界面 ----
+    # ---- 结算阶段：关门 -> 加载结算 -> 开门（开门瞬间起 BGM） ----
     if completed:
+        # 关卡结束：关门（200ms 动画盖住最后一帧）
+        close_t0 = time.monotonic()
+        door.start_close(0)
+        while not door.is_closed:
+            now_ms = int((time.monotonic() - close_t0) * 1000)
+            screen.update(final_now_ms)
+            screen.render(fb)
+            door.update(now_ms)
+            door.render(fb)
+            display.write(fb)
+            time.sleep(0.01)
+
         from datetime import datetime
         from content.song_catalog import build_catalog
         game_result = session.finish(datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
-        # 完整通关停留 1s 再进入结束统计；失败(L)立即进入
+        # 完整通关停留 1s 再进入结束统计；失败(L)立即进入（门已关上，等待发生在门后）
         if game_result.status.value != "L":
             time.sleep(1.0)
         print(f"结算：{game_result.song_id} Grade={game_result.grade.value} "
@@ -196,29 +223,34 @@ def main(argv) -> int:
         print(f"  PURE={game_result.pure} FAR={game_result.far} LOST={game_result.lost} "
               f"Accuracy={game_result.accuracy:.1f}% MaxCombo={game_result.max_combo}")
 
+        catalog = build_catalog()
+        result_screen = ResultScreen(ctx, _ResultApp(game_result, song_id, catalog))
+        result_screen.enter()
+
         music = None
         if not score_silence:
             music = ResultMusicPlayer(fpga)
+        print(f"结算界面显示中：等待 {CONFIG.TIMING.RESULT_RETURN_DELAY_MS // 1000}s 后按 K5 退出（Ctrl+C 也可）")
+        result_t0 = time.monotonic()
+        # 开门动画开始的瞬间播放结算 BGM
+        door.start_open(0)
+        if music is not None:
             music.start_for_status(game_result.status)
             print(f"  结算 BGM：{'fail.mid' if game_result.status.value == 'L' else 'complete.mid'} 循环播放")
         else:
             print("  结算界面静音（-SS）")
-
-        catalog = build_catalog()
-        result_screen = ResultScreen(ctx, _ResultApp(game_result, song_id, catalog))
-        result_screen.enter()
-        print(f"结算界面显示中：等待 {CONFIG.TIMING.RESULT_RETURN_DELAY_MS // 1000}s 后按 K5 退出（Ctrl+C 也可）")
-        result_t0 = time.monotonic()
         try:
             while True:
+                now_ms = int((time.monotonic() - result_t0) * 1000)
                 events, status = fpga.poll()
                 if music is not None:
                     music.update(status.game_tick, status)
                 if use_fake:
                     fpga.advance(10)
-                now_ms = int((time.monotonic() - result_t0) * 1000)
                 result_screen.update(now_ms)
                 result_screen.render(fb)
+                door.update(now_ms)
+                door.render(fb)
                 display.write(fb)
                 if now_ms >= CONFIG.TIMING.RESULT_RETURN_DELAY_MS:
                     if any(e.type is InputType.DOWN and e.key.value == 5 for e in events):

@@ -61,6 +61,15 @@ class _Timing:
     AUDIO_LOOKAHEAD_LOW_MS = 1500
 
 
+class _Door:
+    """滑动门过场（res/gameReady 的 L/R 门，可复用）。"""
+    DURATION_MS = 200              # 开关门动画时长
+    EASING_OPEN = "QUINTIC_IN"     # 打开：慢变快
+    EASING_CLOSE = "QUINTIC_OUT"   # 关闭：快变慢
+    OPEN_OFFSET_L_PX = 85          # 左门打开时向左移出距离
+    OPEN_OFFSET_R_PX = 65          # 右门打开时向右移出距离
+
+
 class _Judge:
     """判定 / 成绩参数。"""
     PURE_WINDOW_MS = 50
@@ -282,6 +291,9 @@ class _Paths:
     EXIT_TITLE = RES_DIR / "exit" / "exitTitle.png"
     EXIT_PRESS_KEY = RES_DIR / "exit" / "pressKey.png"
 
+    DOOR_LEFT = RES_DIR / "gameReady" / "L.png"
+    DOOR_RIGHT = RES_DIR / "gameReady" / "R.png"
+
 
 class Config:
     HARDWARE = _Hardware
@@ -292,6 +304,7 @@ class Config:
     UI = _Ui
     FONTS = _Fonts
     PATHS = _Paths
+    DOOR = _Door
 
 
 CONFIG = Config()

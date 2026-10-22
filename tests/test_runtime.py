@@ -35,13 +35,17 @@ def test_full_state_flow(tmp_path, monkeypatch):
     rt.step(3000)
     assert rt.sm.state is State.PLAYING
 
-    # 快进过整首歌（无输入，全部自动 LOST）-> 血量归零直接失败 -> RESULT
+    # 快进过整首歌（无输入，全部自动 LOST）-> 血量归零直接失败
+    # 关卡结束先关门（200ms），门关好后进入 RESULT 并开门
     fpga.advance(40000)
     rt.step(4000)
+    assert rt.sm.state is State.PLAYING          # 关门动画中，尚未进入结算
+    rt.step(4300)
     assert rt.sm.state is State.RESULT
     assert rt.current_result is not None
     assert rt.current_result.song_id == "testSong"
     assert rt.current_result.status.value == "L"  # 无输入全 LOST，血量归零
+    assert rt.door.animating                      # 结算界面开门动画进行中
     rt.close()
 
 

@@ -19,6 +19,7 @@ from gameplay.game_session import GameSession
 from hardware.fpga_link import FpgaLink
 from render.framebuffer import Framebuffer
 from render.screens.base import RenderContext
+from render.sliding_door import SlidingDoor
 from storage.grade_store import GradeStore
 from storage.screenshot import save_screenshot
 
@@ -39,6 +40,10 @@ class Runtime:
         self.session: Optional[GameSession] = None
         self.current_result: Optional[GameResult] = None
         self.result_music = ResultMusicPlayer(self.fpga)
+        self.door = SlidingDoor(self.ctx)
+        self._door_armed = False          # 关卡加载完成，待开门
+        self._finish_pending = False      # 关卡已结束，等待门关上后进入结算
+        self._result_shot_pending = False  # 等门全开后再保存截图
         self._current_song_id: Optional[str] = None
         self._return_song_id: Optional[str] = RANDOM_ENTRY
         self.shutdown = False
@@ -51,6 +56,9 @@ class Runtime:
             self._return_song_id = payload.get("return_to", self._current_song_id or RANDOM_ENTRY)
             song_id = payload.get("song_id") or self._current_song_id
             self._start_game(song_id)
+            # 进入关卡即盖上滑动门；加载完成后在首个 step 开门
+            self.door.close_now()
+            self._door_armed = True
         elif to_state is State.PLAYING:
             if payload.get("command") == "continue" and self.session is not None:
                 if self.session.state == GameSession.PAUSE:
@@ -151,9 +159,10 @@ class Runtime:
             self.session.stop()
         self.session = None
 
-    def _finish_game(self) -> None:
+    def _finish_game(self, now_ms: int = 0) -> None:
         if self.session is None:
             return
+        self._finish_pending = False
         now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
         result = self.session.finish(now)
         self.current_result = result
@@ -163,20 +172,17 @@ class Runtime:
         except OSError as exc:
             self.load_errors.append(f"grade.json 写入失败: {exc}")
         self.sm.transition(State.RESULT)
-        # 结算 BGM：P/F/C -> complete.mid，L -> fail.mid，循环播放
+        # 开门动画开始的瞬间播放结算 BGM；截图延后到门全开
+        self.door.start_open(now_ms)
         self.result_music.start_for_status(result.status)
-        # 结束画面完成后保存截图
-        self.sm.render(self.fb)
-        try:
-            save_screenshot(self.fb, result.song_id)
-        except OSError as exc:
-            self.load_errors.append(f"截图保存失败: {exc}")
+        self._result_shot_pending = True
 
     # ---- 主循环 ----
 
     def step(self, now_ms: int) -> None:
         if self.shutdown:
             return
+        self.door.update(now_ms)
         state = self.sm.state
         if state in (State.GAME_PREPARE, State.PLAYING, State.PAUSE):
             self._step_game(now_ms)
@@ -188,20 +194,40 @@ class Runtime:
             if state is State.RESULT:
                 self.result_music.update(status.game_tick, status)
         self.sm.render(self.fb)
+        self.door.render(self.fb)
+        # 结算截图等门全开后再保存（避免拍到门）
+        if state is State.RESULT and self._result_shot_pending and self.door.is_open:
+            self._result_shot_pending = False
+            try:
+                if self.current_result is not None:
+                    save_screenshot(self.fb, self.current_result.song_id)
+            except OSError as exc:
+                self.load_errors.append(f"截图保存失败: {exc}")
         if self.display is not None:
             self.display.write(self.fb)
 
     def _step_game(self, now_ms: int) -> None:
         state = self.sm.state
         if state is State.GAME_PREPARE:
+            if self._door_armed and self.door.is_closed:
+                # 加载完成：开门动画开始的瞬间开始关卡（进入准备阶段）
+                self._door_armed = False
+                self.door.start_open(now_ms)
             if self.session is not None and self.session.update_prepare(now_ms):
                 self.session.start_playing()
                 self.sm.transition(State.PLAYING)
         elif state is State.PLAYING:
+            if self._finish_pending:
+                if self.door.is_closed:
+                    # 门已关上：加载结算界面并开门
+                    self._finish_game(now_ms)
+                return
             if self.session is not None:
                 self.session.tick()
                 if self.session.state == GameSession.ENDED:
-                    self._finish_game()
+                    # 关卡结束：先关门，门关好后再进入结算
+                    self._finish_pending = True
+                    self.door.start_close(now_ms)
         elif state is State.PAUSE:
             events, _ = self.fpga.poll()
             for e in events:
