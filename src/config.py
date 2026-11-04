@@ -42,7 +42,7 @@ class _Timing:
     PREPARE_MS = 3000
     NOTE_ADVANCE_MS = 2000        # 下落速度，提前多少 ms
     SONG_END_DELAY_MS = 3000
-    START_DELAY_MS = 1000           # 关卡开始后静默时长（音乐与谱面整体后移）
+    START_DELAY_MS = 1000           # 关卡开始后静默时长
 
     TITLE_FLASH_PERIOD_MS = 500
     TITLE_FLASH_ON_MS = 300
@@ -62,7 +62,7 @@ class _Timing:
 
 
 class _Door:
-    """滑动门过场（res/gameReady 的 L/R 门，可复用）。"""
+    #滑动门过场
     DURATION_MS = 1000              # 开关门动画时长
     EASING_OPEN = "QUINTIC_IN"     # 打开：慢变快
     EASING_CLOSE = "QUINTIC_OUT"   # 关闭：快变慢
