@@ -14,5 +14,7 @@ module nco #(
         if (rst) phase <= 0;
         else if (enable) phase <= phase + phase_inc;
     end
-    assign square = phase[PHASE_W-1];
+    // 未使能时输出低电平（安全状态）：避免停止/暂停后引脚停在直流高电平。
+    // 恢复使能时相位从当前值继续（相位连续），不会产生不可预测的重启点。
+    assign square = enable ? phase[PHASE_W-1] : 1'b0;
 endmodule
