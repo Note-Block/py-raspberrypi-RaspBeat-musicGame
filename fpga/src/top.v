@@ -176,7 +176,8 @@ module top(
         .ev_note(af_note), .ev_dur(af_dur), .fifo_pop(af_pop),
         .start_pulse(sch_start), .start_id(sch_start_id), .start_note(sch_start_note),
         .stop_pulse(sch_stop), .stop_id(sch_stop_id), .stop_all(sch_stop_all),
-        .ctrl_stop_all(game_stop || af_clear));
+        .ctrl_stop_all(game_stop || af_clear), .ctrl_pause(game_pause),
+        .ctrl_resume(game_resume));
 
     voice_bank u_vb(.clk(clk), .rst(rst), .start_pulse(sch_start), .start_id(sch_start_id),
         .start_note(sch_start_note), .stop_pulse(sch_stop), .stop_id(sch_stop_id),

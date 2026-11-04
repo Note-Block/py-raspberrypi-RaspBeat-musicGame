@@ -114,10 +114,13 @@ class GameSession:
         self.state = self.PLAYING
 
     def pause(self, pause_tick: int) -> None:
-        """进入暂停：K1~K4 正在 HOLDING 的长键按暂停时刻判定 Tail。"""
+        """进入暂停：停声（清队列+停 Voice），HOLDING 长键按暂停时刻判定 Tail。"""
         self.fpga.pause_game()
         self.clock.pause()
         self.state = self.PAUSE
+        # 暂停期间蜂鸣器不得长鸣：清空未执行音频事件并停全部 Voice；
+        # 恢复后由 scheduler 从暂停时刻之后的事件继续发送（下一个音符恢复发声）。
+        self.scheduler.interrupt(pause_tick)
         # 记录暂停瞬间仍按住的键：恢复后该键必须先释放，再产生新的 DOWN
         self._waiting_release = set(self._keys_down)
         self._k5_down_tick = None   # 触发暂停的长按重新武装

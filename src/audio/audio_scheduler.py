@@ -27,6 +27,22 @@ class AudioScheduler:
         self.cursor = 0
         self.fpga.clear_audio()
 
+    def interrupt(self, current_tick: int) -> None:
+        """立即停声（暂停用）：清空 FPGA 音频队列并停全部 Voice。
+
+        游标回退到第一个 target_time > current_tick 的事件——这些事件尚未开始，
+        恢复后 update() 会按 lookahead 重新发送。正在发声的音符不重发（暂停即静音）。
+        """
+        self.fpga.clear_audio()
+        lo, hi = 0, len(self.events)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if self.events[mid].target_time <= current_tick:
+                lo = mid + 1
+            else:
+                hi = mid
+        self.cursor = lo
+
     def update(self, current_tick: int, status: FpgaStatus) -> None:
         """低水位触发补充，发送到高水位。静音模式只推进游标、不发送。"""
         if status.audio_horizon < current_tick + self.low_tick:

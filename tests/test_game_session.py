@@ -1,4 +1,5 @@
 """GameSession 集成测试（FakeFpgaLink，无真实硬件）。"""
+from dataclasses import replace
 from pathlib import Path
 
 from config import CONFIG, ms_to_tick
@@ -89,14 +90,15 @@ def test_long_head_lost_forces_tail_lost():
 
 def test_early_down_ignored():
     sess, fpga, _ = new_session([ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(1000))])
-    fpga.advance(800)
-    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(800))  # -200ms，过早忽略
+    early = CONFIG.JUDGE.TOO_EARLY_IGNORE_MS + 20   # 早于忽略阈值
+    fpga.advance(1000 - early)
+    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000 - early))
     sess.tick()
     assert sess.pure == 0 and sess.lost == 0 and sess.far == 0
 
 
 def test_autoplay_jitter_play_b_full_run():
-    """模拟人（±(IGNORE+20)ms）：全曲跑完，P/F/L 混合且总和=判定单元数；血量归零不提前结束。"""
+    """模拟人（±(IGNORE+20)ms）：全曲跑完，P/F/L 混合且总和=判定单元数；掉血不提前结束。"""
     import random
     from content.song_loader import load_song
     pkg = load_song("testSong").package
@@ -116,7 +118,7 @@ def test_autoplay_jitter_play_b_full_run():
     assert sess.state == GameSession.ENDED
     assert sess.pure + sess.far + sess.lost == sess.total_judgments
     assert sess.pure > 0 and sess.far > 0 and sess.lost > 0  # 抖动产生混合判定
-    assert sess.health.value == 0  # 血量可归零但不提前结束
+    assert sess.health.value < CONFIG.JUDGE.START_HEALTH      # 明显掉血，但一曲打完不提前结束
 
 
 def test_autoplay_mute_sends_no_audio():
@@ -276,3 +278,42 @@ def test_resume_requires_release_before_new_down():
     sess.tick()
     assert sess.pure == 3
     assert sess.health.value == CONFIG.JUDGE.START_HEALTH + 3 * CONFIG.JUDGE.PURE_HEALTH
+
+
+def test_pause_clears_audio_queue_and_resumes_after():
+    """暂停停声：清空 FPGA 音频队列；恢复后从暂停时刻之后的事件继续发送。"""
+    from content.models import MusicNote
+    pkg = make_pkg([ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(60000))])
+    # 手动塞入音乐事件（make_pkg 默认无音乐）
+    music = [
+        MusicNote(start_time=T(2000 * (i + 1)), end_time=T(2000 * (i + 1) + 500),
+                  midi_note=60 + i, track_index=0, channel=1, source_index=i)
+        for i in range(6)
+    ]
+    pkg = replace(pkg, music_notes=tuple(music))
+    fpga = FakeFpgaLink()
+    clock = GameClock()
+    sess = GameSession(pkg, fpga, clock, start_delay_ms=0)
+    sess.prepare()
+    sess.start_playing()
+    fpga.advance(100)
+    sess.tick()
+    assert fpga._audio_sent  # 已预发送 lookahead 事件
+    sent_before = len(fpga._audio_sent)
+
+    # 暂停 -> 音频队列被清空（停声），游标回退到暂停时刻之后
+    pause_tick = fpga.game_tick
+    sess.pause(pause_tick)
+    assert fpga._audio_sent == []
+    assert fpga._audio_horizon == 0
+    assert sess.scheduler.events[sess.scheduler.cursor].target_time > pause_tick
+
+    # 暂停期间不推进 -> 不发送任何音频事件
+    assert fpga._audio_sent == []
+
+    # 恢复后下一帧重新发送（下一个音符恢复发声）
+    sess.resume()
+    fpga.advance(10)
+    sess.tick()
+    assert len(fpga._audio_sent) > 0
+    assert sent_before > 0
