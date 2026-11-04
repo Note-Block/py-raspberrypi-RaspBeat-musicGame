@@ -13,6 +13,7 @@ module tb_audio_scheduler;
     reg ctrl_stop_all;
     reg ctrl_pause;
     reg ctrl_resume;
+    reg ctrl_start;
 
     audio_scheduler u(.clk(clk), .rst(rst), .game_tick(game_tick),
         .fifo_empty(fifo_empty), .ev_target(ev_target), .ev_voice(ev_voice),
@@ -20,7 +21,7 @@ module tb_audio_scheduler;
         .start_pulse(start_pulse), .start_id(start_id), .start_note(start_note),
         .stop_pulse(stop_pulse), .stop_id(stop_id), .stop_all(stop_all),
         .ctrl_stop_all(ctrl_stop_all), .ctrl_pause(ctrl_pause),
-        .ctrl_resume(ctrl_resume));
+        .ctrl_resume(ctrl_resume), .ctrl_start(ctrl_start));
 
     initial clk = 0;
     always #5 clk = ~clk;
@@ -57,6 +58,7 @@ module tb_audio_scheduler;
     initial begin
         started = 0; stopped = 0; stop_all_cnt = 0; pops = 0; errors = 0;
         rst = 1; fifo_empty = 1; ctrl_stop_all = 0; ctrl_pause = 0; ctrl_resume = 0;
+        ctrl_start = 0;
         game_tick = 0;
         ev_target = 10000; ev_voice = 3; ev_note = 69; ev_dur = 1500;
         #20 rst = 0;
@@ -94,6 +96,14 @@ module tb_audio_scheduler;
         // 7) 恢复后到 duration 仍能正常关闭
         game_tick = 27000; #20;
         expect_int(stopped, 2, "not stopped after resume");
+
+        // 8) REPLAY 场景：PAUSE -> START_GAME（不发 RESUME）也必须解除暂停
+        ctrl_pause = 1; #20; ctrl_pause = 0;
+        game_tick = 30000; #20;
+        expect_int(started, 3, "started while paused again");
+        ctrl_start = 1; #20; ctrl_start = 0;
+        enqueue(30000, 7, 76, 1000);
+        expect_int(started, 4, "no sound after replay (pause stuck)");
 
         if (errors == 0) $display("PASS");
         else             $display("FAILED: %0d error(s)", errors);

@@ -81,14 +81,34 @@ module tb_top_pause;
         end
     endtask
 
+    // NOTE3: target=0（立即到期）voice=2 note=76 dur=30000（REPLAY 场景）
+    task send_note3;
+        begin
+            spi_cs = 0;
+            #1000;
+            send_byte(8'h52); send_byte(8'h50); send_byte(8'h01); send_byte(8'h0B);
+            send_byte(8'h00); send_byte(8'h0A); send_byte(8'h00);
+            send_byte(8'h08); send_byte(8'h00); send_byte(8'h00); send_byte(8'h00);
+            send_byte(8'h00); send_byte(8'h00); send_byte(8'h00); send_byte(8'h00);
+            send_byte(8'h02); send_byte(8'h4C);
+            send_byte(8'h30); send_byte(8'h75); send_byte(8'h00); send_byte(8'h00);
+            send_byte(8'hF6); send_byte(8'h28);
+            spi_cs = 1;
+            #1000;
+        end
+    endtask
+
     integer toggles;
     integer toggles1;
+    integer toggles2;
     reg prev_b0;
     reg prev_b1;
+    reg prev_b2;
     integer errors;
 
     initial begin
-        toggles = 0; toggles1 = 0; errors = 0; prev_b0 = 0; prev_b1 = 0;
+        toggles = 0; toggles1 = 0; toggles2 = 0;
+        errors = 0; prev_b0 = 0; prev_b1 = 0; prev_b2 = 0;
         #20000;
 
         // 1) START_GAME
@@ -122,10 +142,23 @@ module tb_top_pause;
         send_cmd13(8'h09, 8'h03, 8'h00, 8'h00, 8'h00, 8'h84, 8'h31);
         send_note2();
         toggles1 = 0;
-        #200000000;   // 200ms：足够看到多次方波翻转
+        #100000000;   // 100ms：足够看到多次方波翻转
         $display("after resume: buzzers=%b voice1_toggles=%0d game_tick=%0d",
                  buzzers, toggles1, u_top.game_tick);
         if (toggles1 == 0) begin $display("FAIL: buzzer not resumed after pause"); errors = errors + 1; end
+
+        // 7) REPLAY 场景：PAUSE -> PREPARE_GAME -> START_GAME -> 新音符，必须能发声
+        //    （REPLAY 不会发 RESUME_GAME，暂停状态必须由 PREPARE/START 解除）
+        send_cmd13(8'h08, 8'h04, 8'h00, 8'h00, 8'h00, 8'h7A, 8'h27);   // PAUSE (seq 4)
+        #200000;
+        send_cmd13(8'h06, 8'h06, 8'h00, 8'h00, 8'h00, 8'h03, 8'h54);   // PREPARE_GAME
+        send_cmd13(8'h07, 8'h07, 8'h00, 8'h00, 8'h00, 8'h64, 8'h65);   // START_GAME
+        send_note3();
+        toggles2 = 0;
+        #100000000;   // 100ms
+        $display("after replay: buzzers=%b voice2_toggles=%0d game_tick=%0d",
+                 buzzers, toggles2, u_top.game_tick);
+        if (toggles2 == 0) begin $display("FAIL: no sound after replay (pause state stuck)"); errors = errors + 1; end
 
         if (errors == 0) $display("PASS");
         else             $display("FAILED: %0d error(s)", errors);
@@ -141,6 +174,10 @@ module tb_top_pause;
         if (buzzers[1] != prev_b1) begin
             toggles1 = toggles1 + 1;
             prev_b1 = buzzers[1];
+        end
+        if (buzzers[2] != prev_b2) begin
+            toggles2 = toggles2 + 1;
+            prev_b2 = buzzers[2];
         end
     end
 

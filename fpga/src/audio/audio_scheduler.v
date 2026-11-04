@@ -24,7 +24,8 @@ module audio_scheduler(
     output reg         stop_all,
     input  wire        ctrl_stop_all,  // STOP_GAME / AUDIO_CLEAR：停全部 Voice + 清 pending
     input  wire        ctrl_pause,     // PAUSE_GAME：停全部 Voice，保留事件队列
-    input  wire        ctrl_resume     // RESUME_GAME：解除暂停，恢复正常调度
+    input  wire        ctrl_resume,    // RESUME_GAME：解除暂停
+    input  wire        ctrl_start      // START_GAME / PREPARE_GAME：新一局开始，必须解除暂停
 );
     reg [31:0] stop_time [0:7];
     reg [7:0]  stop_pending;
@@ -46,8 +47,13 @@ module audio_scheduler(
             stop_pulse  <= 1'b0;
             stop_all    <= 1'b0;
 
-            if (ctrl_pause)  paused_r <= 1'b1;
-            if (ctrl_resume) paused_r <= 1'b0;
+            // 暂停标志：PAUSE 置位；RESUME / 新一局（START·PREPARE·STOP·CLEAR）必须清除。
+            // REPLAY 走 PREPARE_GAME + START_GAME（不发 RESUME_GAME），若不清除会导致
+            // 调度器永久停在暂停态 —— 表现就是重开后完全没有声音。
+            if (ctrl_pause)
+                paused_r <= 1'b1;
+            else if (ctrl_resume || ctrl_start || ctrl_stop_all)
+                paused_r <= 1'b0;
 
             if (ctrl_stop_all || ctrl_pause) begin
                 // 暂停也停声（避免蜂鸣器长鸣），但不清事件队列：
