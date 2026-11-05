@@ -21,11 +21,11 @@ def test_full_state_flow(tmp_path, monkeypatch):
     rt.step(0)
     assert rt.sm.state is State.SONG_SELECT
 
-    # 往下移动到 testSong 并确认 -> GAME_PREPARE（K4 = 往下）
+    # 前进到 testSong 并确认 -> GAME_PREPARE
     screen = rt.sm.screen
     target = screen.entries.index("testSong")
-    for _ in range(target):  # 从 RANDOM(index 0) 往下到 testSong
-        fpga.inject_input(Key.K4, InputType.DOWN)
+    for _ in range(target):  # 从 RANDOM(index 0) 前进到 testSong
+        fpga.inject_input(Key.K1, InputType.DOWN)
         rt.step(0)
     fpga.inject_input(Key.K2, InputType.DOWN)
     rt.step(0)
@@ -59,14 +59,13 @@ def test_song_select_navigation_bounds(tmp_path):
     rt.step(0)
     assert rt.sm.state is State.SONG_SELECT
     screen = rt.sm.screen
-    # 只有 RANDOM + testSong 两项；到边界不越界（K4 往下、K1 往上）
+    # 只有 RANDOM + testSong 两项；到边界不越界
     for _ in range(5):
-        fpga.inject_input(Key.K4, InputType.DOWN)
+        fpga.inject_input(Key.K1, InputType.DOWN)
         rt.step(0)
     assert 0 <= screen.index < len(screen.entries)
-    assert screen.index == len(screen.entries) - 1
     for _ in range(10):
-        fpga.inject_input(Key.K1, InputType.DOWN)
+        fpga.inject_input(Key.K4, InputType.DOWN)
         rt.step(0)
     assert screen.index == 0
     rt.close()

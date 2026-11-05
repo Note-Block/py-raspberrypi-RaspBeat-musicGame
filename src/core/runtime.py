@@ -10,7 +10,7 @@ from typing import List, Optional
 
 from config import CONFIG
 from content.models import GameResult, State
-from audio.preview_music import PreviewMusicPlayer
+from audio.preview_player import PreviewPlayer
 from audio.result_music import ResultMusicPlayer
 from content.song_catalog import RANDOM_ENTRY, SongCatalog, build_catalog
 from core.game_clock import GameClock
@@ -32,7 +32,7 @@ class Runtime:
         self.clock = GameClock()
         self.grade_store = grade_store if grade_store is not None else GradeStore()
         self.catalog: SongCatalog = SongCatalog()
-        self.preview = PreviewMusicPlayer(self.fpga)
+        self.preview = PreviewPlayer()
         self.sm = StateMachine(self.ctx, self)
 
         self.load_progress = 0.0
@@ -41,7 +41,6 @@ class Runtime:
         self.current_result: Optional[GameResult] = None
         self.result_music = ResultMusicPlayer(self.fpga)
         self.door = SlidingDoor(self.ctx)
-        self._now_ms = 0                  # 最近一次 step 的单调时间（预览延迟用）
         self._door_armed = False          # 关卡加载完成，待开门
         self._finish_pending = False      # 关卡已结束，等待门关上后进入结算
         self._result_shot_pending = False  # 等门全开后再保存截图
@@ -100,22 +99,14 @@ class Runtime:
         self.fpga.clear_audio()
 
     def start_preview(self, song_id: str) -> None:
-        """切歌预览：停旧音乐 -> 等 PREVIEW_DELAY_MS -> 播新预览（由 step 驱动启动）。"""
-        now_ms = self._now_ms
-        if song_id == RANDOM_ENTRY:
-            self.preview.request_random(now_ms)
-            return
-        pkg = self.catalog.get(song_id)
-        if pkg is None:
+        # 预览音乐事件在硬件整合阶段接入 FPGA；此处维护逻辑状态
+        if song_id == RANDOM_ENTRY or self.catalog.get(song_id) is None:
             self.preview.stop()
             return
-        self.preview.request_song(pkg, now_ms)
+        self.preview.start(self.catalog.get(song_id))
 
     def stop_preview(self) -> None:
         self.preview.stop()
-
-    def set_preview_mute(self, mute: bool) -> None:
-        self.preview.mute = mute
 
     def pause_game_music(self) -> None:
         if self.session is not None:
@@ -201,7 +192,6 @@ class Runtime:
     def step(self, now_ms: int) -> None:
         if self.shutdown:
             return
-        self._now_ms = now_ms
         self.door.update(now_ms)
         state = self.sm.state
         if state in (State.GAME_PREPARE, State.PLAYING, State.PAUSE):
@@ -213,8 +203,6 @@ class Runtime:
             self.sm.update(now_ms)
             if state is State.RESULT:
                 self.result_music.update(status.game_tick, status)
-            elif state is State.SONG_SELECT:
-                self.preview.update(now_ms, status)
         self.sm.render(self.fb)
         self.door.render(self.fb)
         # 结算截图等门全开后再保存（避免拍到门）
