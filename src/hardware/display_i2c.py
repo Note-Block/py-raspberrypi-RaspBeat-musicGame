@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
 
 from config import CONFIG
@@ -110,7 +111,11 @@ class I2cDisplay(Display):
         )
 
     def write(self, fb: Framebuffer) -> None:
-        """只刷新内容发生变化的页（I2C 全帧 1KB 在 400kHz 下要 ~31ms，是全流程最大开销）。"""
+        """只刷新内容发生变化的页（I2C 全帧 1KB 在 400kHz 下要 ~31ms，是全流程最大开销）。
+
+        总线可能偶发 NACK（Errno 121，线与蜂鸣器/FPGA 共用电源时电压波动会触发）。
+        这里做一次重试，再失败则重置总线并让下一帧全刷，绝不把异常抛给主循环。
+        """
         data = fb.to_bytes()
         if self._last_frame is None:
             pages = range(8)
@@ -119,8 +124,29 @@ class I2cDisplay(Display):
                      if data[p * 128:(p + 1) * 128] != self._last_frame[p * 128:(p + 1) * 128]]
             if not pages:
                 return
-        self.write_pages(fb, pages, data=data)
+        try:
+            self.write_pages(fb, pages, data=data)
+        except OSError:
+            # 瞬态总线错误：稍等重试一次
+            time.sleep(0.002)
+            try:
+                if self._bus is None:
+                    self.init()
+                self.write_pages(fb, pages, data=data)
+            except OSError:
+                # 仍然失败：重置总线，并强制下一帧全刷以恢复一致画面
+                self._recover_bus()
+                return
         self._last_frame = data
+
+    def _recover_bus(self) -> None:
+        try:
+            if self._bus is not None:
+                self._bus.close()
+        except Exception:  # noqa: BLE001
+            pass
+        self._bus = None
+        self._last_frame = None      # 下次写入全帧刷新
 
     def write_pages(self, fb: Framebuffer, pages, data: bytes = None) -> None:
         """只刷新指定页（局部更新，用于闪烁等高频局部刷新）。"""

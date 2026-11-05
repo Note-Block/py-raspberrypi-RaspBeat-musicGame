@@ -26,6 +26,10 @@ from .result import build_result
 from .score import final_score, weight_of
 from .status import status_for
 
+# 音符渲染快照的时间窗口：音符越过判定线后仍会继续下落一段，留 400ms 余量
+_NOTE_RENDER_TAIL_TICK = ms_to_tick(400)
+_NOTE_ADVANCE_TICK = ms_to_tick(CONFIG.TIMING.NOTE_ADVANCE_MS)
+
 
 class GameSession:
     PREPARE = "PREPARE"
@@ -359,6 +363,11 @@ class GameSession:
         now = self.clock.current_game_tick
         score = final_score(self.score_weight, self.total_judgments, self.far > 0 or self.lost > 0)
         grade = grade_for_score(score)
+        # 性能：只把「可能出现在屏幕上」的音符放进快照。
+        # 密集谱面（如 985 音符）若每帧为全部音符建对象，单帧就要 8ms+。
+        # 窗口 = [now - 已划过余量, now + 提前出现时间]；长键用 tail_time 兜住。
+        window_lo = now - _NOTE_RENDER_TAIL_TICK
+        window_hi = now + _NOTE_ADVANCE_TICK
         notes = tuple(
             NoteRenderInfo(
                 note_id=n.note_id, lane=n.lane, note_type=n.type,
@@ -366,6 +375,8 @@ class GameSession:
                 life_state=n.life_state,
             )
             for n in self.chart_notes
+            if n.head_time >= window_lo and n.head_time <= window_hi
+            or (n.tail_time is not None and n.tail_time >= window_lo and n.head_time <= window_hi)
         )
         judgments = tuple(
             j for j in self.judgments.values() if j.expire_time > now
