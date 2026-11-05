@@ -49,6 +49,7 @@ class I2cDisplay(Display):
         self.address = CONFIG.HARDWARE.DISPLAY_I2C_ADDRESS or 0x3C
         self.controller = CONFIG.HARDWARE.DISPLAY_CONTROLLER or "SSD1306"
         self._bus = None
+        self._last_frame = None   # 上一帧字节，用于只刷新变化页
 
     def init(self) -> None:
         try:
@@ -56,6 +57,7 @@ class I2cDisplay(Display):
         except ImportError as exc:
             raise RuntimeError("smbus2 不可用：pip install smbus2") from exc
         self._bus = SMBus(CONFIG.HARDWARE.DISPLAY_I2C_BUS)
+        self._last_frame = None   # 屏幕内容未知 -> 首帧全刷
 
         if self.controller == "SSD1306":
             self._init_ssd1306()
@@ -108,9 +110,19 @@ class I2cDisplay(Display):
         )
 
     def write(self, fb: Framebuffer) -> None:
-        self.write_pages(fb, range(8))
+        """只刷新内容发生变化的页（I2C 全帧 1KB 在 400kHz 下要 ~31ms，是全流程最大开销）。"""
+        data = fb.to_bytes()
+        if self._last_frame is None:
+            pages = range(8)
+        else:
+            pages = [p for p in range(8)
+                     if data[p * 128:(p + 1) * 128] != self._last_frame[p * 128:(p + 1) * 128]]
+            if not pages:
+                return
+        self.write_pages(fb, pages, data=data)
+        self._last_frame = data
 
-    def write_pages(self, fb: Framebuffer, pages) -> None:
+    def write_pages(self, fb: Framebuffer, pages, data: bytes = None) -> None:
         """只刷新指定页（局部更新，用于闪烁等高频局部刷新）。"""
         if self._bus is None:
             self.init()
@@ -120,7 +132,8 @@ class I2cDisplay(Display):
         # 逐页转置：直接用字节缓冲，避免逐像素 get_pixel_fb 的函数调用开销。
         from smbus2 import i2c_msg
 
-        data = fb.to_bytes()  # 1024 字节，行优先，每行 16 字节
+        if data is None:
+            data = fb.to_bytes()  # 1024 字节，行优先，每行 16 字节
         msgs = []
         for page in pages:
             base = page * 128  # 该页 8 行 × 16 字节的起始

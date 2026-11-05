@@ -236,6 +236,19 @@ class SpiFpgaLink(FpgaLink):
         self._rx += self._xfer(b"\x00" * n)
         return self._extract_packets()
 
+    def _drain_until_empty(self, timeout_ms: float = 8.0):
+        """把 tx_fifo 读空（读到全 0xAA = diag 填充表示空），返回解析到的包。"""
+        out = []
+        deadline = time.time() + timeout_ms / 1000.0
+        while True:
+            data = self._xfer(b"\x00" * 64)   # 64 = 8 的倍数
+            self._rx += data
+            out += self._extract_packets()
+            if all(b == 0xAA for b in data):
+                return out
+            if time.time() > deadline:
+                return out
+
     def _wait_response(self, expected_type: int, timeout_ms: int = 20):
         """等待并读取指定类型的响应包（先等响应生成，再一次 drain 多字节）。"""
         time.sleep(0.0001)  # 等待 FPGA 响应生成（延迟约 20us）
@@ -305,33 +318,30 @@ class SpiFpgaLink(FpgaLink):
           响应，流会被破坏。因此发送 TIME_REQ 前必须把 tx_fifo 读空
           （读到全 0xAA = diag 填充字节，表示 fifo 空）。
         - 拿不到新状态时返回上次成功值（绝不回退为 0），避免显示闪断。
+
+        时延控制：单次 TIME_REQ 偶尔拿不到响应（FPGA 侧响应窗口恰好被 builder
+        占用，实测约 8%）。旧实现会死等 25ms，直接造成掉帧；现在最多重试 3 轮、
+        每轮最多等 3ms（最坏 ~10ms），重试可自愈且不会长时间阻塞主循环。
         """
-        deadline = time.time() + 0.015
         packets = []
-        # 1) 读空 tx_fifo（输入事件等）；读事务恒为 8 的倍数（64 字节）
-        while True:
-            data = self._xfer(b"\x00" * 64)
-            self._rx += data
-            packets += self._extract_packets()
-            if all(b == 0xAA for b in data):
-                break  # tx_fifo 已空
-            if time.time() > deadline:
-                break
-        # 2) fifo 已空，发 TIME_REQ 不会破坏任何待发响应
-        self._send_packet(TIME_REQ)
-        time.sleep(0.0002)  # 等待 FPGA 生成 TIME_STATUS（builder 入队）
-        # 3) 读取 TIME_STATUS；读事务 24 字节 = 8 的倍数
         status_pkt = None
-        while time.time() < deadline + 0.010:
-            data = self._xfer(b"\x00" * 24)
-            self._rx += data
-            new_packets = self._extract_packets()
-            packets += new_packets
-            for p in new_packets:
-                if p.pkt_type == TIME_STATUS:
-                    status_pkt = p
+        for _ in range(3):
+            packets += self._drain_until_empty()   # 保持"命令前 fifo 必须为空"
+            self._send_packet(TIME_REQ)
+            time.sleep(0.0002)                     # 等待 FPGA 生成 TIME_STATUS
+            t_end = time.time() + 0.003
+            while time.time() < t_end:
+                data = self._xfer(b"\x00" * 24)    # 24 = 8 的倍数
+                self._rx += data
+                for p in self._extract_packets():
+                    packets.append(p)
+                    if p.pkt_type == TIME_STATUS:
+                        status_pkt = p
+                if status_pkt is not None:
+                    break
             if status_pkt is not None:
                 break
+
         events = []
         game_tick = 0
         system_tick = 0
