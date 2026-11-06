@@ -40,7 +40,7 @@ class _Timing:
     TICKS_PER_SEC = 10000
 
     PREPARE_MS = 3000
-    NOTE_ADVANCE_MS = 3000        # 下落速度，提前多少 ms
+    NOTE_ADVANCE_MS = 3200        # 下落速度，提前多少 ms
     SONG_END_DELAY_MS = 3000
     START_DELAY_MS = 1000           # 关卡开始后静默时长
 
