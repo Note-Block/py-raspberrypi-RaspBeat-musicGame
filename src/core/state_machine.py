@@ -1,7 +1,7 @@
 """主状态机：状态转移、屏幕创建与输入路由。"""
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from content.models import State
 from .events import StateChange
@@ -13,6 +13,8 @@ class StateMachine:
         self.app = app
         self.state = State.BOOT
         self.screen = None
+        # 转移拦截钩子：返回 True 表示已接管（例如改为播放滑动门动画后再转移）
+        self.on_transition_request: Optional[Callable[[State, dict], bool]] = None
 
     # ---- 转移 ----
 
@@ -50,14 +52,21 @@ class StateMachine:
             return
         sc = self.screen.handle_event(event)
         if isinstance(sc, StateChange):
-            self.transition(sc.to_state, sc.payload)
+            self.request(sc.to_state, sc.payload)
 
     def update(self, now_ms: int) -> None:
         if self.screen is None:
             return
         sc = self.screen.update(now_ms)
         if isinstance(sc, StateChange):
-            self.transition(sc.to_state, sc.payload)
+            self.request(sc.to_state, sc.payload)
+
+    def request(self, to_state: State, payload: Optional[dict] = None) -> None:
+        """请求转移；钩子可以接管（延后到动画结束再真正转移）。"""
+        payload = payload or {}
+        if self.on_transition_request is not None and self.on_transition_request(to_state, payload):
+            return
+        self.transition(to_state, payload)
 
     def render(self, fb) -> None:
         if self.screen is not None:

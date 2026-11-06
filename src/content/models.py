@@ -104,7 +104,7 @@ class SongMeta:
     artist: str
     chart_author: str
     preview_start_ms: int
-    preview_end_ms: int
+    preview_end_ms: Optional[int]
     midi_path: Path
     json_path: Path
     cover_path: Path

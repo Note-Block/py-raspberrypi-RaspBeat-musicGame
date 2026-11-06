@@ -97,13 +97,18 @@ def validate_json(path: Path, midi_total_ms: float) -> List[ValidationError]:
     pe = data.get("preview_end_ms")
     if not isinstance(ps, int) or ps < 0:
         errors.append(ValidationError("JSON_PREVIEW_START", ErrorType.JSON, "preview_start_ms 必须是非负整数", path))
-    if not isinstance(pe, int) or pe < 0:
-        errors.append(ValidationError("JSON_PREVIEW_END", ErrorType.JSON, "preview_end_ms 必须是非负整数", path))
-    if isinstance(ps, int) and isinstance(pe, int):
-        if pe <= ps:
-            errors.append(ValidationError("JSON_PREVIEW_RANGE", ErrorType.JSON, "preview_end_ms 必须大于 preview_start_ms", path))
-        if pe > midi_total_ms + 1e-6:
-            errors.append(ValidationError("JSON_PREVIEW_EXCEED", ErrorType.JSON, "preview_end_ms 超过 MIDI 长度", path))
+    elif ps > midi_total_ms + 1e-6:
+        errors.append(ValidationError("JSON_PREVIEW_START_EXCEED", ErrorType.JSON, "preview_start_ms 超过 MIDI 长度", path))
+    # preview_end_ms 为新规则下的可选字段（预览已改为「预览点→曲终」）；
+    # 仅在提供时校验，保持对旧文件的兼容。
+    if pe is not None:
+        if not isinstance(pe, int) or pe < 0:
+            errors.append(ValidationError("JSON_PREVIEW_END", ErrorType.JSON, "preview_end_ms 必须是非负整数", path))
+        elif isinstance(ps, int):
+            if pe <= ps:
+                errors.append(ValidationError("JSON_PREVIEW_RANGE", ErrorType.JSON, "preview_end_ms 必须大于 preview_start_ms", path))
+            if pe > midi_total_ms + 1e-6:
+                errors.append(ValidationError("JSON_PREVIEW_EXCEED", ErrorType.JSON, "preview_end_ms 超过 MIDI 长度", path))
     return errors
 
 

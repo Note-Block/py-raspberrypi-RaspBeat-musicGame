@@ -31,7 +31,7 @@ def main(argv=None) -> int:
     use_mock = args.mock if args.mock is not None else (not args.real)
 
     fpga, display = build_hardware(use_mock)
-    runtime = Runtime(fpga, display)
+    runtime = Runtime(fpga, display, sync_load=False)
     try:
         runtime.boot()
         if use_mock:

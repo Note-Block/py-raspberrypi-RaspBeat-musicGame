@@ -20,6 +20,8 @@ class SongSelectScreen(ScreenBase):
     def __init__(self, ctx, app=None):
         super().__init__(ctx, app)
         self.index = 0
+        self._visual = 0.0        # 列表滚动动画的连续位置（单位=栏）
+        self._last_ms: Optional[int] = None
         self._now_ms = 0
         self._k5_down_ms: Optional[int] = None
         self._return_to: Optional[str] = None
@@ -35,6 +37,7 @@ class SongSelectScreen(ScreenBase):
     def enter(self, *args, **kwargs) -> None:
         self.index = 0
         self._k5_down_ms = None
+        self._last_ms = None
         # 返回时默认选中：RANDOM 关卡返回选 RANDOM；实际歌曲返回选该歌曲
         ret = kwargs.get("return_to") if isinstance(kwargs, dict) else None
         if ret:
@@ -42,6 +45,7 @@ class SongSelectScreen(ScreenBase):
                 self.index = self.entries.index(ret)
             except ValueError:
                 self.index = 0
+        self._visual = float(self.index)
         self._start_preview()
 
     def exit(self) -> None:
@@ -59,27 +63,39 @@ class SongSelectScreen(ScreenBase):
     def handle_event(self, event) -> Optional[StateChange]:
         if event.type is InputType.DOWN:
             if event.key is Key.K1:
-                self.index = min(len(self.entries) - 1, self.index + 1)
+                self.index = max(0, self.index - 1)          # 往上
                 self._start_preview()
             elif event.key is Key.K4:
-                self.index = max(0, self.index - 1)
+                self.index = min(len(self.entries) - 1, self.index + 1)   # 往下
                 self._start_preview()
             elif event.key is Key.K5:
                 self._k5_down_ms = self._now_ms
             elif event.key in (Key.K2, Key.K3):
-                song_id = self.entries[self.index]
-                if song_id == "RANDOM":
+                entry = self.entries[self.index]
+                song_id = entry
+                if entry == "RANDOM":
                     pkg = self.app.catalog.pick_random(rng=random.Random())
                     song_id = pkg.song_id if pkg else None
                 if song_id is None:
                     return None
-                return StateChange(to_state=State.GAME_PREPARE, payload={"song_id": song_id})
+                # return_to 记录「菜单里选中的是哪一项」，用于从关卡返回时恢复选中
+                return StateChange(to_state=State.GAME_PREPARE,
+                                   payload={"song_id": song_id, "return_to": entry})
         elif event.type is InputType.UP and event.key is Key.K5:
             self._k5_down_ms = None
         return None
 
     def update(self, now_ms: int):
+        dt = 0 if self._last_ms is None else max(0, min(100, now_ms - self._last_ms))
+        self._last_ms = now_ms
         self._now_ms = now_ms
+        # 列表平滑滚动：SELECT_LIST_SCROLL_MS 内移动 1 栏
+        if self._visual != self.index:
+            step = dt / max(1, CONFIG.UI.SELECT_LIST_SCROLL_MS)
+            if self._visual < self.index:
+                self._visual = min(float(self.index), self._visual + step)
+            else:
+                self._visual = max(float(self.index), self._visual - step)
         if self._k5_down_ms is not None and now_ms - self._k5_down_ms >= CONFIG.TIMING.MENU_EXIT_HOLD_MS:
             self._k5_down_ms = None
             return StateChange(to_state=State.EXIT_CONFIRM)
@@ -140,22 +156,23 @@ class SongSelectScreen(ScreenBase):
     def _render_list(self, fb: Framebuffer, now_ms: int) -> None:
         ui = CONFIG.UI
         n = len(self.entries)
-        visible = ui.SELECT_LIST_VISIBLE  # 8
-        center = ui.SELECT_LIST_CURRENT_INDEX  # 4
-        # 屏幕右上角参考 (1,1)：列表占右半 64x64
-        # 每栏高 9px（含上下边框），相邻栏间隔 8px，边框重叠 1px，8 栏共占满 64px
-        for slot in range(visible):
-            entry_idx = self.index - center + slot
-            if entry_idx < 0 or entry_idx >= n:
+        visible = ui.SELECT_LIST_VISIBLE       # 8
+        center = ui.SELECT_LIST_CURRENT_INDEX  # 4（0=最上，4=当前项，7=最下）
+        v = self._visual
+        first = int(v) - center - 1
+        last = int(v) - center + visible + 1
+        for i in range(max(0, first), min(n, last + 1)):
+            s = center + (i - v)               # 该项对应的连续栏位（0..7）
+            if s <= -1.0 or s >= visible:
                 continue
-            bar_bottom_y = 64 - slot * 8 - 8 + 1  # 栏左下角（1-based）
+            # 栏 0 在最上（y=57..64），栏 7 在最下（y=1..8）
+            bar_bottom_y = int(round(57 - 8 * s))
             bar_left_x = 128 - ui.SELECT_LIST_BAR_W + 1
-            if slot == center:
+            if i == self.index:
                 bar_left_x -= ui.SELECT_LIST_CURRENT_OFFSET_X
-            # 边框：高 9px（bar_bottom_y .. bar_bottom_y+8），相邻栏共享边框线
-            rect_frame(fb, bar_left_x, bar_bottom_y, bar_left_x + ui.SELECT_LIST_BAR_W - 1,
-                       bar_bottom_y + 8, 1)
-            self._render_item(fb, entry_idx, bar_left_x, bar_bottom_y, now_ms)
+            rect_frame(fb, bar_left_x, bar_bottom_y,
+                       bar_left_x + ui.SELECT_LIST_BAR_W - 1, bar_bottom_y + 8, 1)
+            self._render_item(fb, i, bar_left_x, bar_bottom_y, now_ms)
 
     def _render_item(self, fb: Framebuffer, entry_idx: int, bx: int, by: int, now_ms: int) -> None:
         ui = CONFIG.UI

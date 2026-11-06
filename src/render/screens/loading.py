@@ -30,7 +30,9 @@ class LoadingScreen(ScreenBase):
         if bar:
             blit(fb, bar, *ui.LOADBAR_FRAME_POS)
 
-        progress = getattr(self.app, "load_progress", 0.0) if self.app else 0.0
+        progress = getattr(self.app, "load_display", None)
+        if progress is None:
+            progress = getattr(self.app, "load_progress", 0.0) if self.app else 0.0
         progress = max(0.0, min(1.0, progress))
         fill_width = int(round(126 * progress))
         if fill_width > 0:

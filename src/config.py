@@ -48,6 +48,9 @@ class _Timing:
     TITLE_FLASH_ON_MS = 300
 
     PREVIEW_DELAY_MS = 200
+    PREVIEW_SWITCH_DEBOUNCE_MS = 200   # 切歌防抖：选中稳定这么久才换预览（期间继续播旧歌）
+    LOADING_HOLD_MS = 300              # 进度条到 100% 后静止的时长
+    LOADING_BAR_TWEEN_MS = 250         # 进度条显示值动画时长（CUBIC_OUT）
     PAUSE_HOLD_MS = 50
     MENU_EXIT_HOLD_MS = 200
     EXIT_CONFIRM_ARM_DELAY_MS = 500
@@ -126,6 +129,8 @@ class _Render:
     # QUARTIC_IN=u⁴；QUINTIC_IN=u⁵；也可用 POWER_<n> 任意次幂（如 POWER_6）
     NOTE_EASING = "POWER_12"
 
+    LOADING_BAR_EASING = "CUBIC_OUT"   # 进度条动画缓动（三次减速）
+
     # 判定显示字符串
     JUDGMENT_TEXT = {
         "PURE": "PURE",
@@ -160,11 +165,12 @@ class _Ui:
     SELECT_LIST_BAR_H = 9
     SELECT_LIST_CURRENT_OFFSET_X = 5
     SELECT_LIST_SCROLL_PX = 8
+    SELECT_LIST_SCROLL_MS = 120           # 翻页滚动动画时长（每栏 8px）
     # 列表栏内文本（相对当前栏左下角）
-    SELECT_ITEM_NAME_POS = (3, 3)
-    SELECT_ITEM_SCORE_POS = (34, 2)
-    SELECT_ITEM_STATUS_POS = (51, 2)
-    SELECT_ITEM_GRADE_POS = (57, 2)
+    SELECT_ITEM_NAME_POS = (3, 4)
+    SELECT_ITEM_SCORE_POS = (35, 3)
+    SELECT_ITEM_STATUS_POS = (52, 3)
+    SELECT_ITEM_GRADE_POS = (58, 3)
 
     # 文本显示槽位（字符数）
     SELECT_TITLE_MAX_CHARS = 12
