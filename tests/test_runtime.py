@@ -40,11 +40,18 @@ def goto_song(rt, fpga, t, song_id="testSong"):
     """在菜单里选中 song_id 并确认，返回 (t, 过场结束后的时间)。"""
     screen = rt.sm.screen
     target = screen.entries.index(song_id)
+    step_ms = CONFIG.UI.SELECT_LIST_SCROLL_MS + 20
     while screen.index < target:
+        t += step_ms
+        rt.step(t)                       # 完成上一段滚动动画
         fpga.inject_input(Key.K4, InputType.DOWN)
-        rt.step(t)
+        fpga.inject_input(Key.K4, InputType.UP)
+        rt.step(t)                       # 空闲 -> 移动一行，动画起步
     while screen.index > target:
+        t += step_ms
+        rt.step(t)
         fpga.inject_input(Key.K1, InputType.DOWN)
+        fpga.inject_input(Key.K1, InputType.UP)
         rt.step(t)
     fpga.inject_input(Key.K2, InputType.DOWN)
     return settle(rt, t)
@@ -176,13 +183,33 @@ def test_song_select_navigation_bounds(tmp_path, monkeypatch):
     rt.boot()
     t = goto_song_select(rt, fpga, 0)
     screen = rt.sm.screen
-    for _ in range(10):
-        fpga.inject_input(Key.K4, InputType.DOWN)
+    last = len(screen.entries) - 1
+    step_ms = CONFIG.UI.SELECT_LIST_SCROLL_MS + 20
+
+    # 按住 K4：动画结束瞬间继续滚动，直到边界（不循环）
+    fpga.inject_input(Key.K4, InputType.DOWN)
+    rt.step(t)
+    for _ in range(2 * last + 4):
+        if screen.index >= last:
+            break
+        t += step_ms
         rt.step(t)
-    assert screen.index == len(screen.entries) - 1
-    for _ in range(10):
-        fpga.inject_input(Key.K1, InputType.DOWN)
+    fpga.inject_input(Key.K4, InputType.UP)
+    t += step_ms
+    rt.step(t)                              # 完成残余动画，视觉位置对齐
+    assert screen.index == last
+
+    # 按住 K1：连续回到顶部并停住
+    fpga.inject_input(Key.K1, InputType.DOWN)
+    rt.step(t)
+    for _ in range(2 * last + 4):
+        if screen.index <= 0:
+            break
+        t += step_ms
         rt.step(t)
+    fpga.inject_input(Key.K1, InputType.UP)
+    t += step_ms
+    rt.step(t)
     assert screen.index == 0
     rt.close()
 

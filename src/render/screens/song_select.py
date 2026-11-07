@@ -16,12 +16,25 @@ from .base import ScreenBase
 from .util import format_score4
 
 
+def _quintic_out(u: float) -> float:
+    """QUINTIC_OUT 缓动（快->慢减速）：1-(1-u)^5。"""
+    u = max(0.0, min(1.0, u))
+    return 1.0 - (1.0 - u) ** 5
+
+
 class SongSelectScreen(ScreenBase):
     def __init__(self, ctx, app=None):
         super().__init__(ctx, app)
         self.index = 0
-        self._visual = 0.0        # 列表滚动动画的连续位置（单位=栏）
-        self._last_ms: Optional[int] = None
+        self._visual = 0.0            # 列表滚动动画的连续位置（单位=栏）
+        # 列表滚动 tween（QUINTIC_OUT）：from -> target，target=None 表示已到位
+        self._visual_target: Optional[int] = None
+        self._visual_from = 0.0
+        self._visual_start_ms = 0
+        # 选中行左滑 tween：entry_idx -> [from_val, start_ms, target_val]（0=未选中，1=左移到位）
+        self._sel_index: Optional[int] = None
+        self._sel_tween = {}
+        self._held = set()            # 当前按住的键（用于滚动动画结束瞬间的连续滚动检测）
         self._now_ms = 0
         self._k5_down_ms: Optional[int] = None
         self._return_to: Optional[str] = None
@@ -37,7 +50,6 @@ class SongSelectScreen(ScreenBase):
     def enter(self, *args, **kwargs) -> None:
         self.index = 0
         self._k5_down_ms = None
-        self._last_ms = None
         # 返回时默认选中：RANDOM 关卡返回选 RANDOM；实际歌曲返回选该歌曲
         ret = kwargs.get("return_to") if isinstance(kwargs, dict) else None
         if ret:
@@ -46,6 +58,10 @@ class SongSelectScreen(ScreenBase):
             except ValueError:
                 self.index = 0
         self._visual = float(self.index)
+        self._visual_target = None
+        self._sel_index = None
+        self._sel_tween = {}
+        self._held = set()
         self._start_preview()
 
     def exit(self) -> None:
@@ -60,14 +76,30 @@ class SongSelectScreen(ScreenBase):
 
     # ---- 输入 ----
 
+    @property
+    def _is_scrolling(self) -> bool:
+        """滚动动画进行中（含 index 已变但 tween 尚未起步的那一帧）。"""
+        return self._visual_target is not None or self._visual != self.index
+
+    def _scroll_by(self, delta: int) -> bool:
+        """按方向移动一行。禁止越界、不循环；成功返回 True。"""
+        new = self.index + delta
+        if new < 0 or new >= len(self.entries):
+            return False
+        self.index = new
+        self._start_preview()
+        return True
+
     def handle_event(self, event) -> Optional[StateChange]:
         if event.type is InputType.DOWN:
+            self._held.add(event.key)
             if event.key is Key.K1:
-                self.index = max(0, self.index - 1)          # 往上
-                self._start_preview()
+                # 动画优先：滚动动画播放期间按键无效
+                if not self._is_scrolling:
+                    self._scroll_by(-1)
             elif event.key is Key.K4:
-                self.index = min(len(self.entries) - 1, self.index + 1)   # 往下
-                self._start_preview()
+                if not self._is_scrolling:
+                    self._scroll_by(1)
             elif event.key is Key.K5:
                 self._k5_down_ms = self._now_ms
             elif event.key in (Key.K2, Key.K3):
@@ -81,25 +113,75 @@ class SongSelectScreen(ScreenBase):
                 # return_to 记录「菜单里选中的是哪一项」，用于从关卡返回时恢复选中
                 return StateChange(to_state=State.GAME_PREPARE,
                                    payload={"song_id": song_id, "return_to": entry})
-        elif event.type is InputType.UP and event.key is Key.K5:
-            self._k5_down_ms = None
+        elif event.type is InputType.UP:
+            self._held.discard(event.key)
+            if event.key is Key.K5:
+                self._k5_down_ms = None
         return None
 
     def update(self, now_ms: int):
-        dt = 0 if self._last_ms is None else max(0, min(100, now_ms - self._last_ms))
-        self._last_ms = now_ms
         self._now_ms = now_ms
-        # 列表平滑滚动：SELECT_LIST_SCROLL_MS 内移动 1 栏
-        if self._visual != self.index:
-            step = dt / max(1, CONFIG.UI.SELECT_LIST_SCROLL_MS)
-            if self._visual < self.index:
-                self._visual = min(float(self.index), self._visual + step)
+
+        # 列表滚动：QUINTIC_OUT 缓动，时长 SELECT_LIST_SCROLL_MS；
+        # 连按改变目标时从当前位置重新起跑（不跳变）
+        if self._visual_target is None:
+            if self._visual != self.index:
+                self._visual_target = self.index
+                self._visual_from = self._visual
+                self._visual_start_ms = now_ms
+        elif self._visual_target != self.index:
+            self._visual_from = self._visual
+            self._visual_start_ms = now_ms
+            self._visual_target = self.index
+        if self._visual_target is not None:
+            u = (now_ms - self._visual_start_ms) / max(1, CONFIG.UI.SELECT_LIST_SCROLL_MS)
+            if u >= 1.0:
+                self._visual = float(self._visual_target)
+                self._visual_target = None
+                # 动画结束瞬间检测一次：此刻仍按住 K4/K1 则继续向对应方向滚动
+                if Key.K4 in self._held:
+                    self._scroll_by(1)
+                elif Key.K1 in self._held:
+                    self._scroll_by(-1)
             else:
-                self._visual = max(float(self.index), self._visual - step)
+                self._visual = (self._visual_from
+                                + (self._visual_target - self._visual_from) * _quintic_out(u))
+
+        # 选中行左滑动画：与列表滚动同时长（300ms）、同缓动（QUINTIC_OUT）
+        if self._sel_index != self.index:
+            old = self._sel_index
+            self._sel_index = self.index
+            if old is not None:
+                self._begin_sel_tween(old, 0.0)   # 原选中行滑回
+            self._begin_sel_tween(self.index, 1.0)  # 新选中行滑出
+
         if self._k5_down_ms is not None and now_ms - self._k5_down_ms >= CONFIG.TIMING.MENU_EXIT_HOLD_MS:
             self._k5_down_ms = None
             return StateChange(to_state=State.EXIT_CONFIRM)
         return None
+
+    # ---- 选中行左滑 tween ----
+
+    def _begin_sel_tween(self, idx: int, target: float) -> None:
+        t = self._sel_tween.get(idx)
+        if t is not None:
+            cur = self._resolved_sel(t)
+        else:
+            cur = 1.0 if target == 0.0 else 0.0
+        self._sel_tween[idx] = [cur, self._now_ms, target]
+
+    def _resolved_sel(self, t) -> float:
+        u = (self._now_ms - t[1]) / max(1, CONFIG.UI.SELECT_LIST_SCROLL_MS)
+        if u >= 1.0:
+            return t[2]
+        return t[0] + (t[2] - t[0]) * _quintic_out(u)
+
+    def _sel_value(self, idx: int) -> float:
+        """选中行左滑值：0=未左移，1=左移 SELECT_LIST_CURRENT_OFFSET_X 像素。"""
+        t = self._sel_tween.get(idx)
+        if t is None:
+            return 0.0
+        return self._resolved_sel(t)
 
     def render(self, fb: Framebuffer) -> None:
         fb.clear()
@@ -153,6 +235,13 @@ class SongSelectScreen(ScreenBase):
     def _marquee_text(self, text: str, slot: int, now_ms: int) -> str:
         return Marquee(text, slot).visible(now_ms)
 
+    def _row_name(self, name: str, entry_idx: int, now_ms: int) -> str:
+        """列表行歌曲名：只有选中的行才滚动（超长时），其余直接截断。"""
+        slot = CONFIG.UI.SELECT_ITEM_NAME_MAX_CHARS
+        if entry_idx == self.index:
+            return Marquee(name, slot).visible(now_ms)
+        return name[:slot]
+
     def _render_list(self, fb: Framebuffer, now_ms: int) -> None:
         ui = CONFIG.UI
         n = len(self.entries)
@@ -168,8 +257,10 @@ class SongSelectScreen(ScreenBase):
             # 栏 0 在最上（y=57..64），栏 7 在最下（y=1..8）
             bar_bottom_y = int(round(57 - 8 * s))
             bar_left_x = 128 - ui.SELECT_LIST_BAR_W + 1
-            if i == self.index:
-                bar_left_x -= ui.SELECT_LIST_CURRENT_OFFSET_X
+            # 选中行左滑/滑回动画（QUINTIC_OUT，与列表滚动同时长）：
+            # 选中行 0->OFFSET_X 滑出；被取消选中的行 OFFSET_X->0 滑回
+            slide = int(round(self._sel_value(i) * ui.SELECT_LIST_CURRENT_OFFSET_X))
+            bar_left_x -= slide
             rect_frame(fb, bar_left_x, bar_bottom_y,
                        bar_left_x + ui.SELECT_LIST_BAR_W - 1, bar_bottom_y + 8, 1)
             self._render_item(fb, i, bar_left_x, bar_bottom_y, now_ms)
@@ -185,9 +276,9 @@ class SongSelectScreen(ScreenBase):
             name = pkg.meta.title if pkg else song_id
             best = self.app.grade_store.get_best(song_id) if self.app else None
 
-        # 歌曲名（最多 7 字符，3x4）
-        name = Marquee(name, ui.SELECT_ITEM_NAME_MAX_CHARS).visible(now_ms)
-        draw_text(fb, name, self.ctx.font_3x4, bx + ui.SELECT_ITEM_NAME_POS[0], by + ui.SELECT_ITEM_NAME_POS[1])
+        # 歌曲名（最多 7 字符，3x4）：只有选中的行才做字符滚动，其余直接截断
+        draw_text(fb, self._row_name(name, entry_idx, now_ms), self.ctx.font_3x4,
+                  bx + ui.SELECT_ITEM_NAME_POS[0], by + ui.SELECT_ITEM_NAME_POS[1])
         if best is not None:
             score, status, grade = best
             draw_text(fb, format_score4(score), self.ctx.font_3x4,

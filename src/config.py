@@ -165,12 +165,12 @@ class _Ui:
     SELECT_LIST_BAR_H = 9
     SELECT_LIST_CURRENT_OFFSET_X = 5
     SELECT_LIST_SCROLL_PX = 8
-    SELECT_LIST_SCROLL_MS = 120           # 翻页滚动动画时长（每栏 8px）
+    SELECT_LIST_SCROLL_MS = 500           # 列表滚动动画时长（每栏 8px，QUINTIC_OUT）
     # 列表栏内文本（相对当前栏左下角）
-    SELECT_ITEM_NAME_POS = (3, 4)
-    SELECT_ITEM_SCORE_POS = (35, 3)
-    SELECT_ITEM_STATUS_POS = (52, 3)
-    SELECT_ITEM_GRADE_POS = (58, 3)
+    SELECT_ITEM_NAME_POS = (2, 3)
+    SELECT_ITEM_SCORE_POS = (34, 2)
+    SELECT_ITEM_STATUS_POS = (51, 2)
+    SELECT_ITEM_GRADE_POS = (57, 2)
 
     # 文本显示槽位（字符数）
     SELECT_TITLE_MAX_CHARS = 12
