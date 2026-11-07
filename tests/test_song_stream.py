@@ -1,0 +1,80 @@
+"""SongStreamPlayer：单遍音乐流（skip 偏移 / 跨界截断 / 结束判定 / 暂停打断 / 限流）。"""
+from config import CONFIG, ms_to_tick
+from content.models import AudioEvent
+from audio.song_stream import SongStreamPlayer
+from hardware.fpga_link import FakeFpgaLink
+
+T = ms_to_tick
+
+
+def _ev(target_ms, dur_ms=100, voice=0, note=60, seq=0):
+    return AudioEvent(target_time=T(target_ms), voice_id=voice, midi_note=note,
+                      duration=T(dur_ms), sequence=seq)
+
+
+def _status(fpga):
+    return fpga.poll()[1]
+
+
+def test_skip_drops_past_and_truncates_cross_boundary():
+    fpga = FakeFpgaLink()
+    p = SongStreamPlayer(fpga)
+    events = [
+        _ev(500, 100, seq=0),        # 完全在 skip 前：丢弃
+        _ev(2500, 1000, seq=1),      # 跨界：2.5s~3.5s，skip 3s -> 从 0 续响 0.5s
+        _ev(3500, 100, seq=2),       # -> 0.5s 处
+        _ev(5000, 100, seq=3),       # -> 2s 处
+    ]
+    p.start(events, total_tick=T(10000), skip_tick=T(3000))
+    assert len(p.events) == 3
+    assert p.events[0].target_time == 0
+    assert p.events[0].duration == T(500)
+    assert p.events[1].target_time == T(500)
+    assert p.events[2].target_time == T(2000)
+    assert p.end_tick == T(7000)     # max(total-skip, last end) = 10s-3s
+
+
+def test_finished_after_cursor_exhausted_and_time_past_end():
+    fpga = FakeFpgaLink()
+    p = SongStreamPlayer(fpga)
+    p.start([_ev(1000), _ev(1500)], total_tick=T(3000))
+    p.update(0, _status(fpga))       # 预装 lookahead
+    assert not p.finished
+    assert len(p.events) == 2
+    # 游标耗尽但时间未到：不 finished
+    p.update(T(1600), _status(fpga))
+    assert not p.finished
+    fpga.game_tick = T(3100)
+    p.update(T(3100), _status(fpga))
+    assert p.finished
+
+
+def test_mute_advances_cursor_without_sending():
+    fpga = FakeFpgaLink()
+    p = SongStreamPlayer(fpga, mute=True)
+    p.start([_ev(500), _ev(800)], total_tick=T(2000))
+    p.update(0, _status(fpga))
+    assert fpga._audio_sent == []
+    assert p.cursor == 2
+
+
+def test_max_batch_cap():
+    fpga = FakeFpgaLink()
+    p = SongStreamPlayer(fpga)
+    p.start([_ev(100 + i) for i in range(200)], total_tick=T(5000))
+    p.update(0, _status(fpga))
+    assert len(fpga._audio_sent) <= CONFIG.TIMING.AUDIO_MAX_EVENTS_PER_FRAME
+    assert len(fpga._audio_sent) == CONFIG.TIMING.AUDIO_MAX_EVENTS_PER_FRAME
+
+
+def test_interrupt_rewinds_to_unstarted_events():
+    fpga = FakeFpgaLink()
+    p = SongStreamPlayer(fpga)
+    p.start([_ev(1000, seq=0), _ev(2000, seq=1), _ev(3000, seq=2)], total_tick=T(5000))
+    p.update(0, _status(fpga))
+    assert p.cursor == 3
+    p.interrupt(T(1500))
+    assert p.cursor == 1          # 只保留 2000/3000 未开始事件
+    # 恢复后重发（clear 后 horizon 归零，低水位触发）
+    p.update(T(1600), _status(fpga))
+    assert len(fpga._audio_sent) == 2

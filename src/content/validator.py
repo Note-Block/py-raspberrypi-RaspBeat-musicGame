@@ -12,7 +12,7 @@ from typing import List, Optional
 
 from PIL import Image
 
-from config import CONFIG
+from config import CONFIG, ms_to_tick, tick_to_ms
 
 
 class ErrorType(Enum):
@@ -151,6 +151,73 @@ def validate_chart_pitch(chart_pitch_errors) -> List[ValidationError]:
             f"谱面轨道(FL channel {rn.fl_channel})出现非法音高 {rn.pitch}（允许 10/11/12/13）",
             field=f"track_index={rn.track_index}",
         ))
+    return errors
+
+
+def validate_breaks(break_notes, chart_notes_raw, tempo_map) -> List[ValidationError]:
+    """验证 track9 中场休息（见 plan/前奏中场休息尾奏需求.txt）：
+    - 单条休息时长 >= BREAK_MIN_MS（3s，淡入1s+淡出1s 不重叠）。
+    - 同一时间只允许一条休息（不叠置）。
+    - 不与 track10/11 谱面音符的 MIDI 时间重叠。
+    - 只允许出现在第一个 key 之后、最后一个 key 结束之前。
+    """
+    from .midi_parser import RawNote
+
+    errors: List[ValidationError] = []
+    spans = sorted(break_notes, key=lambda b: (b.start_time, b.end_time))
+    min_ms = CONFIG.MIDI.BREAK_MIN_MS
+
+    for b in spans:
+        if b.duration < ms_to_tick(min_ms):
+            errors.append(ValidationError(
+                "BREAK_TOO_SHORT", ErrorType.MIDI,
+                f"休息时长 {tick_to_ms(b.duration):.0f}ms < {min_ms}ms",
+                field=f"track_index={b.track_index}",
+            ))
+    for prev, cur in zip(spans, spans[1:]):
+        if cur.start_time < prev.end_time:
+            errors.append(ValidationError(
+                "BREAK_OVERLAP", ErrorType.MIDI, "track9 休息相互重叠（同一时间只允许一条）",
+                field=f"track_index={cur.track_index}",
+            ))
+
+    # 谱面音符的 MIDI 时间跨度（ms）
+    chart_spans = [
+        (tempo_map.tick_to_ms(rn.start_tick), tempo_map.tick_to_ms(rn.end_tick))
+        for rn in chart_notes_raw
+        if isinstance(rn, RawNote)
+    ]
+    for b in spans:
+        b_start = tick_to_ms(b.start_time)
+        b_end = tick_to_ms(b.end_time)
+        for cs, ce in chart_spans:
+            if b_start < ce and cs < b_end:
+                errors.append(ValidationError(
+                    "BREAK_CHART_OVERLAP", ErrorType.MIDI,
+                    "track9 休息与谱面音符时间重叠（有 10/11 音符时不允许出现 9）",
+                    field=f"track_index={b.track_index}",
+                ))
+                break
+
+    # 位置约束：第一个 key 之后、最后一个 key 结束之前
+    if chart_spans:
+        first_key_ms = min(cs for cs, _ in chart_spans)
+        last_key_ms = max(ce for _, ce in chart_spans)
+        for b in spans:
+            b_start = tick_to_ms(b.start_time)
+            b_end = tick_to_ms(b.end_time)
+            if b_start < first_key_ms:
+                errors.append(ValidationError(
+                    "BREAK_BEFORE_FIRST_KEY", ErrorType.MIDI,
+                    "track9 休息不允许出现在第一个 key 之前",
+                    field=f"track_index={b.track_index}",
+                ))
+            if b_end > last_key_ms:
+                errors.append(ValidationError(
+                    "BREAK_AFTER_LAST_KEY", ErrorType.MIDI,
+                    "track9 休息不允许出现在最后一个 key 结束之后",
+                    field=f"track_index={b.track_index}",
+                ))
     return errors
 
 

@@ -17,6 +17,7 @@ from typing import Dict, List, Optional
 from config import CONFIG, ms_to_tick
 from content.models import AudioEvent, SongPackage
 from audio.loop_music import load_midi_events
+from audio.song_stream import SongStreamPlayer
 from audio.voice_allocator import allocate_voices
 from hardware.fpga_events import FpgaStatus
 from hardware.fpga_link import FpgaLink
@@ -82,6 +83,8 @@ class PreviewMusicPlayer:
         self._phase = 0
         self.high_tick = ms_to_tick(CONFIG.TIMING.AUDIO_LOOKAHEAD_HIGH_MS)
         self.low_tick = ms_to_tick(CONFIG.TIMING.AUDIO_LOOKAHEAD_LOW_MS)
+        # 尾奏接管模式：关卡音乐流继续播（视为预览第一遍），播完后循环。
+        self._stream: Optional[SongStreamPlayer] = None
 
     # ---- 选择 ----
 
@@ -95,6 +98,23 @@ class PreviewMusicPlayer:
         self._pending_id = song_id
         self._pending_due_ms = now_ms + CONFIG.TIMING.PREVIEW_SWITCH_DEBOUNCE_MS
 
+    def takeover(self, stream: SongStreamPlayer, song_id: str) -> None:
+        """接管关卡音乐流：继续播到尾奏结束，之后循环接入。
+
+        要求：预览当前未激活（进入关卡时已 stop）。接管不重置 FPGA 计时器，
+        音乐流锚定在关卡开始的 game_tick 上，无缝续播。
+        """
+        self._stream = stream
+        self._plan = None
+        self.song_id = song_id
+        self.active = True
+        self._pending_id = None
+        self.events = []
+        self.cursor = 0
+        self._phase = 0
+        if self.mute and not stream.mute:
+            stream.mute = True
+
     def stop(self) -> None:
         """立即停止（含取消待切换）。"""
         self.active = False
@@ -104,6 +124,9 @@ class PreviewMusicPlayer:
         self.events = []
         self.cursor = 0
         self._phase = 0
+        if self._stream is not None:
+            self._stream.stop()
+            self._stream = None
         self.fpga.stop_game()
         self.fpga.clear_audio()
 
@@ -118,6 +141,15 @@ class PreviewMusicPlayer:
         if not self.active:
             return
         now_tick = status.game_tick
+        if self._stream is not None:
+            # 尾奏接管：喂关卡音乐流；播完循环接入
+            # （普通歌=歌曲开头整曲循环；RANDOM=checkRandom 循环）
+            self._stream.update(now_tick, status)
+            if self._stream.finished:
+                sid = self.song_id
+                self._stream = None
+                self._switch_to(sid, from_head=(sid != "RANDOM"))
+            return
         if status.audio_horizon < now_tick + self.low_tick:
             high = now_tick + self.high_tick
             self._ensure_events(high)
@@ -130,19 +162,25 @@ class PreviewMusicPlayer:
 
     # ---- 内部 ----
 
-    def _switch_to(self, song_id: str) -> None:
+    def _switch_to(self, song_id: str, start_phase: int = 0, from_head: bool = False) -> None:
+        if self._stream is not None:
+            self._stream.stop()          # 切歌打断尾奏接管
+            self._stream = None
         plan = self.plans.get(song_id)
         if plan is None or not plan.valid:
             # 没有可播内容：停掉当前，保持静音
             self.stop()
             return
+        if from_head:
+            # 尾奏播完：循环接入歌曲开头（整曲循环）
+            plan = PreviewPlan(plan.all_events, plan.total_tick, 0)
         self.fpga.stop_game()
         self.fpga.clear_audio()
         self._plan = plan
         self.song_id = song_id
         self.events = []
         self.cursor = 0
-        self._phase = 0
+        self._phase = start_phase
         self.fpga.start_game()     # game_tick 从 0 起 = 预览相对时间 0
         self.active = True
 

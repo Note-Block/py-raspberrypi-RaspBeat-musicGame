@@ -23,6 +23,19 @@ def make_pkg(notes):
     return SongPackage(meta=meta, tempo_map=tm, music_notes=(), chart_notes=tuple(notes), bpm=120.0)
 
 
+def make_pkg_full(notes, breaks=(), total_ms=30000):
+    """可指定总时长与 track9 休息区间的包。"""
+    meta = SongMeta(
+        song_id="t", title="Test", artist="A", chart_author="C",
+        preview_start_ms=0, preview_end_ms=1000,
+        midi_path=Path("x.mid"), json_path=Path("x.json"), cover_path=Path("x.png"),
+    )
+    total_ticks = int(total_ms * 96 / 500)
+    tm = TempoMap(ticks_per_beat=96, tempo_events=[(0, 500000)], total_ticks=total_ticks)
+    return SongPackage(meta=meta, tempo_map=tm, music_notes=(), chart_notes=tuple(notes),
+                       bpm=120.0, breaks=tuple(breaks))
+
+
 def new_session(notes):
     fpga = FakeFpgaLink()
     clock = GameClock()
@@ -147,7 +160,7 @@ def test_autoplay_mute_lookahead_cursor_advances():
     sess = GameSession(pkg, fpga, GameClock(), autoplay=True, start_delay_ms=0, mute=True)
     sess.prepare()
     sess.start_playing()
-    assert sess.scheduler.cursor >= 0
+    assert sess.music.cursor >= 0
     # 推进过整个事件表：游标走完，无音频发送
     total = len(sess.audio_events)
     for _ in range(0, int(pkg.total_ms) + 8000, 10):
@@ -155,7 +168,7 @@ def test_autoplay_mute_lookahead_cursor_advances():
         sess.tick()
         if sess.state == GameSession.ENDED:
             break
-    assert sess.scheduler.cursor == total
+    assert sess.music.cursor == total
     assert fpga._audio_sent == []
 
 
@@ -306,7 +319,7 @@ def test_pause_clears_audio_queue_and_resumes_after():
     sess.pause(pause_tick)
     assert fpga._audio_sent == []
     assert fpga._audio_horizon == 0
-    assert sess.scheduler.events[sess.scheduler.cursor].target_time > pause_tick
+    assert sess.music.events[sess.music.cursor].target_time > pause_tick
 
     # 暂停期间不推进 -> 不发送任何音频事件
     assert fpga._audio_sent == []
@@ -317,3 +330,92 @@ def test_pause_clears_audio_queue_and_resumes_after():
     sess.tick()
     assert len(fpga._audio_sent) > 0
     assert sent_before > 0
+
+
+
+# ---- 前奏 / 中场休息 / 尾奏 ----
+
+
+def test_intro_detected_when_first_key_beyond_4s():
+    from content.models import BreakSpan
+    from gameplay.game_session import replay_skip_ms
+    from render.render_snapshot import BreakOverlayState  # noqa: F401
+    # 第一个 key 在 5s -> 有前奏；前 4s 内有 key -> 无前奏
+    notes = [ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(5000))]
+    sess, fpga, _ = new_session(notes)
+    assert sess.has_intro
+    assert sess.intro_tick == T(5000)
+    fpga.advance(2000)
+    sess.tick()
+    st = sess.overlay_state()
+    assert st is not None and st.fade == "none"      # 淡入已完成
+    assert st.remaining_tick == T(3000)
+    fpga.advance(2400)                                # 剩 0.6s
+    sess.tick()
+    st = sess.overlay_state()
+    assert st is not None and st.fade == "out"        # 剩 <=1s 触发淡出
+    assert replay_skip_ms(make_pkg(notes)) == 2000    # 跳 2s，剩 3s
+
+    notes4 = [ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(3500))]
+    sess4, _, _ = new_session(notes4)
+    assert not sess4.has_intro
+    assert replay_skip_ms(make_pkg(notes4)) == 0
+
+
+def test_break_overlay_state():
+    from content.models import BreakSpan
+    brk = BreakSpan(start_time=T(8000), end_time=T(12000), track_index=0, source_index=0)
+    notes = [
+        ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(5000)),
+        ChartNote(note_id=1, lane=1, type=NoteType.SINGLE, head_time=T(14000)),
+    ]
+    sess, fpga, _ = new_session(notes)
+    sess._breaks = [(T(8000), T(12000))]   # 直接注入休息区间
+    fpga.advance(8500)
+    sess.tick()
+    st = sess.overlay_state()
+    assert st is not None and st.fade == "in"          # 休息开始淡入
+    assert st.total_tick == T(4000)
+    fpga.advance(11500 - 8500)                          # 剩 0.5s
+    sess.tick()
+    st = sess.overlay_state()
+    assert st is not None and st.fade == "out"
+    fpga.advance(12500 - 11500)
+    sess.tick()
+    assert sess.overlay_state() is None                # 休息结束
+
+
+def test_end_after_last_key_plus_1s_keeps_music():
+    notes = [ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(1000))]
+    fpga = FakeFpgaLink()
+    clock = GameClock()
+    sess = GameSession(make_pkg_full(notes, total_ms=8000), fpga, clock,
+                       autoplay=True, start_delay_ms=0)
+    sess.prepare()
+    sess.start_playing()
+    fpga.advance(1050)
+    sess.tick()                          # 最后一个 key 已 PURE，开始 1s 等待
+    assert sess.state == GameSession.PLAYING
+    fpga.advance(1100)                   # 累计 2150：超过 1s
+    sess.tick()
+    assert sess.state == GameSession.ENDED
+    assert fpga._running                 # 音乐流未停止（尾奏继续）
+
+
+def test_replay_skip_jumps_to_intro_remaining_3s():
+    from gameplay.game_session import replay_skip_ms
+    notes = [ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(5000))]
+    pkg = make_pkg_full(notes)
+    skip = replay_skip_ms(pkg, start_delay_ms=0)
+    assert skip == 2000
+    fpga = FakeFpgaLink()
+    clock = GameClock()
+    sess = GameSession(pkg, fpga, clock, start_delay_ms=0, skip_ms=skip)
+    assert sess.intro_tick == T(3000)          # 前奏还剩 3s
+    assert sess.has_intro
+    assert not sess.intro_fade_in              # REPLAY 遮盖直接显示（无淡入）
+    sess.prepare()
+    sess.start_playing()
+    st = sess.overlay_state()
+    assert st is not None and st.fade == "none"
+    assert st.remaining_tick == T(3000)

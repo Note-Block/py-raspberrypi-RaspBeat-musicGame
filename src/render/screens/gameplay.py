@@ -6,10 +6,11 @@ from typing import Optional
 from config import CONFIG, ms_to_tick
 from content.models import JudgmentType, LifeState, NoteType, VisualState
 from render import perspective as P
+from render.break_overlay import BreakOverlay
 from render.framebuffer import Framebuffer
 from render.image import blit
 from render.primitives import fill_polygon, fill_polygon_checker, fill_rect_checker, line, rect
-from render.text_layout import draw_text, draw_text_top_right
+from render.text_layout import draw_text, draw_text_top_right, measure_text
 from .base import ScreenBase
 from .util import format_combo, format_mmss, format_score4
 
@@ -37,6 +38,7 @@ class GameplayScreen(ScreenBase):
     def __init__(self, ctx, app=None):
         super().__init__(ctx, app)
         self._now_ms = 0
+        self._break_overlay = BreakOverlay(ctx)
 
     def update(self, now_ms: int):
         self._now_ms = now_ms
@@ -68,12 +70,20 @@ class GameplayScreen(ScreenBase):
         draw_text(fb, format_score4(snap.score), self.ctx.font_3x4, *ui.GAME_SCORE_POS)
         draw_text(fb, format_combo(snap.combo), self.ctx.font_3x4, *ui.GAME_COMBO_POS)
 
-        # 歌曲时长（右上角参考系）。elapsed 限制在总长内：
-        # 歌曲结束后有 SONG_END_DELAY 等待，game_tick 会超过总长导致显示 42/39
-        elapsed = format_mmss(min(now, snap.song_total_tick))
+        # 歌曲时长（右上角参考系）。前奏为负时间：主串位置完全不变，
+        # 仅在左侧 1px 间隙外加一个 "-"（与时间同字体，遵守字符串排布）。
+        elapsed_tick = snap.song_elapsed_tick
         total = format_mmss(snap.song_total_tick)
+        if elapsed_tick < 0:
+            time_text = f"{format_mmss(-elapsed_tick)}/{total}"
+        else:
+            time_text = f"{format_mmss(min(elapsed_tick, snap.song_total_tick))}/{total}"
         time_pos = self._top_right_ref(*ui.GAME_SONG_TIME_POS)
-        draw_text_top_right(fb, f"{elapsed}/{total}", self.ctx.font_3x4, *time_pos)
+        draw_text_top_right(fb, time_text, self.ctx.font_3x4, *time_pos)
+        if elapsed_tick < 0:
+            # "-" 右边缘与时间串左边缘之间留 1px 空隙
+            w = measure_text(time_text, self.ctx.font_3x4)
+            draw_text_top_right(fb, "-", self.ctx.font_3x4, time_pos[0] - w - 1, time_pos[1])
 
         # 歌曲名称（右上角参考系）
         from render.marquee import Marquee
@@ -82,6 +92,7 @@ class GameplayScreen(ScreenBase):
         draw_text_top_right(fb, title, self.ctx.font_3x4, *title_pos)
 
         self._render_progress(fb, snap)
+        self._render_break_overlay(fb, snap)
 
     # ---- 辅助 ----
 
@@ -107,7 +118,7 @@ class GameplayScreen(ScreenBase):
             # 进度条外框，左下角 (74,61)
             blit(fb, img, *ui.GAME_SONG_TIME_FRAME_POS)
         if snap.song_total_tick > 0:
-            ratio = max(0.0, min(1.0, snap.song_time_tick / snap.song_total_tick))
+            ratio = max(0.0, min(1.0, snap.song_elapsed_tick / snap.song_total_tick))
             x0, y0 = ui.GAME_SONG_TIME_FILL_100_P1  # (80,62)
             x1, y1 = ui.GAME_SONG_TIME_FILL_100_P2  # (127,63)
             width = x1 - x0 + 1  # 48
@@ -115,6 +126,11 @@ class GameplayScreen(ScreenBase):
             if fill_px > 0:
                 # 实心填充，画在外框之上；0% 时厚度为 0
                 rect(fb, x0, y0, x0 + fill_px - 1, y1, 1)
+
+    def _render_break_overlay(self, fb: Framebuffer, snap) -> None:
+        """休息倒计时遮盖（前奏/中场休息）。"""
+        if snap.overlay is not None:
+            self._break_overlay.render(fb, snap.overlay)
 
     def _render_judgments(self, fb: Framebuffer, snap, now: int) -> None:
         ui = CONFIG.UI

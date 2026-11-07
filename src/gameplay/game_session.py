@@ -8,15 +8,16 @@ import random
 from dataclasses import replace
 from typing import Dict, List, Optional, Set, Tuple
 
-from config import CONFIG, ms_to_tick
+from config import CONFIG, ms_to_tick, tick_to_ms
 from content.models import (
     ChartNote, GameResult, Grade, InputEvent, InputType, JudgmentDisplay, JudgmentType,
     Key, LifeState, NoteType, SongPackage, VisualState,
 )
-from audio.audio_scheduler import AudioScheduler
+from audio.song_stream import SongStreamPlayer
 from audio.voice_allocator import allocate_voices
 from core.game_clock import GameClock
 from hardware.fpga_link import FpgaLink
+from render.render_snapshot import BreakOverlayState
 from . import judge as judge_mod
 from .combo import Combo
 from .grade import grade_for_score
@@ -31,6 +32,19 @@ _NOTE_RENDER_TAIL_TICK = ms_to_tick(400)
 _NOTE_ADVANCE_TICK = ms_to_tick(CONFIG.TIMING.NOTE_ADVANCE_MS)
 
 
+def replay_skip_ms(package: SongPackage, start_delay_ms: int = 0) -> int:
+    """REPLAY 跳前奏：返回应跳过的毫秒数（无前奏返回 0）。
+
+    有前奏（第一个 key 到达判定线 > 4s）时，跳到「前奏还剩 3s」的位置。
+    """
+    first_head = min((n.head_time for n in package.chart_notes), default=0)
+    arrival = first_head + ms_to_tick(start_delay_ms)
+    threshold = ms_to_tick(CONFIG.TIMING.INTRO_KEY_THRESHOLD_MS)
+    if arrival <= threshold:
+        return 0
+    return max(0, int(tick_to_ms(arrival - ms_to_tick(CONFIG.TIMING.REPLAY_INTRO_REMAIN_MS))))
+
+
 class GameSession:
     PREPARE = "PREPARE"
     PLAYING = "PLAYING"
@@ -40,7 +54,7 @@ class GameSession:
     def __init__(self, package: SongPackage, fpga: FpgaLink, clock: GameClock,
                  autoplay: bool = False, start_delay_ms: int = 0,
                  autoplay_jitter_ms: int = 0, mute: bool = False,
-                 invincible: bool = False) -> None:
+                 invincible: bool = False, skip_ms: int = 0) -> None:
         self.package = package
         self.fpga = fpga
         self.clock = clock
@@ -48,8 +62,10 @@ class GameSession:
         self.autoplay_jitter_ms = autoplay_jitter_ms
         self.invincible = invincible
         delay_tick = ms_to_tick(start_delay_ms)
+        skip_tick = ms_to_tick(skip_ms)
 
-        # 开始前静默 delay_tick：音乐与谱面整体后移，玩家先看到空轨道准备
+        # 开始前静默 delay_tick：音乐与谱面整体后移，玩家先看到空轨道准备。
+        # REPLAY（skip_ms>0）：再整体左移 skip_tick，跳到「前奏还剩 3s」的位置。
         if delay_tick:
             self.chart_notes = [
                 replace(n, head_time=n.head_time + delay_tick,
@@ -64,6 +80,20 @@ class GameSession:
         else:
             self.chart_notes = list(package.chart_notes)
             music_notes = list(package.music_notes)
+        if skip_tick:
+            # 跳过部分谱面/音乐；跨界音符（start<skip<end）由 SongStreamPlayer 截断续响
+            self.chart_notes = [
+                replace(n, head_time=n.head_time - skip_tick,
+                        tail_time=(n.tail_time - skip_tick) if n.tail_time is not None else None)
+                for n in self.chart_notes
+                if n.head_time >= skip_tick
+            ]
+            music_notes = [
+                replace(n, start_time=n.start_time - skip_tick,
+                        end_time=n.end_time - skip_tick)
+                for n in music_notes
+                if n.end_time > skip_tick
+            ]
 
         units = build_units(self.chart_notes)
         self.matcher = InputMatcher(units)
@@ -75,14 +105,26 @@ class GameSession:
         self.lost = 0
         self.score_weight = 0
         self.audio_events = allocate_voices(music_notes)
-        self.scheduler = AudioScheduler(fpga, self.audio_events, mute=mute)
+        self.music = SongStreamPlayer(fpga, mute=mute)
         self.state = self.PREPARE
         self.health_history: List[Tuple[int, int]] = [(0, CONFIG.JUDGE.START_HEALTH)]
         self._last_health_second = 0
         self.judgments: Dict[int, JudgmentDisplay] = {}
         self.note_by_id: Dict[int, ChartNote] = {n.note_id: n for n in self.chart_notes}
-        self.song_total_tick = ms_to_tick(package.total_ms) + delay_tick
+        self.song_total_tick = ms_to_tick(package.total_ms) + delay_tick - skip_tick
+        # 前奏：第一个 key（含 START_DELAY 位移）到达判定线的游戏时刻。
+        # 前 4s 内就有 key -> 无前奏；REPLAY 固定剩 3s。
+        self.intro_tick = min((n.head_time for n in self.chart_notes), default=0)
+        self.has_intro = (self.intro_tick > ms_to_tick(CONFIG.TIMING.INTRO_KEY_THRESHOLD_MS)
+                          or skip_tick > 0)
+        self.intro_fade_in = skip_tick == 0      # REPLAY 遮盖直接显示（无淡入）
+        # 中场休息（游戏 tick 区间，已含 delay/skip 位移）
+        self._breaks: List[Tuple[int, int]] = sorted(
+            (b.start_time + delay_tick - skip_tick, b.end_time + delay_tick - skip_tick)
+            for b in package.breaks
+        )
         self._end_delay_start_tick: Optional[int] = None
+        self._skip_tick = skip_tick
         self.result: Optional[GameResult] = None
         self._prepare_start_ms: Optional[int] = None
         self._auto_jitter: Dict[int, int] = {}  # 模拟人：unit_id -> 固定抖动（每单元只采样一次）
@@ -98,9 +140,11 @@ class GameSession:
     def prepare(self) -> None:
         self.fpga.prepare_game()
         self.clock.reset()  # 新 Session：游戏时钟归零（避免残留上一局的 game_tick）
-        self.scheduler.reset()
+        # 音乐流：事件表以关卡开始为基准；REPLAY 跳过前奏时整体左移 skip_tick
+        self.music.start(self.audio_events, self.song_total_tick,
+                         skip_tick=self._skip_tick, source=self.package.song_id)
         # 预装首批音频事件（GameTime=0 起的 3s lookahead）
-        self.scheduler.update(0, self._status())
+        self.music.update(0, self._status())
 
     def begin_prepare(self, now_ms: int) -> None:
         self.state = self.PREPARE
@@ -123,8 +167,8 @@ class GameSession:
         self.clock.pause()
         self.state = self.PAUSE
         # 暂停期间蜂鸣器不得长鸣：清空未执行音频事件并停全部 Voice；
-        # 恢复后由 scheduler 从暂停时刻之后的事件继续发送（下一个音符恢复发声）。
-        self.scheduler.interrupt(pause_tick)
+        # 恢复后由音乐流从暂停时刻之后的事件继续发送（下一个音符恢复发声）。
+        self.music.interrupt(pause_tick)
         # 记录暂停瞬间仍按住的键：恢复后该键必须先释放，再产生新的 DOWN
         self._waiting_release = set(self._keys_down)
         self._k5_down_tick = None   # 触发暂停的长按重新武装
@@ -152,9 +196,15 @@ class GameSession:
             self._keys_down.add(lane)
         return True
 
-    def stop(self) -> None:
-        self.fpga.stop_game()
+    def stop(self, keep_audio: bool = False) -> None:
+        """结束会话。keep_audio=True 时保留音乐流（尾奏继续），不停止 FPGA 计时。
+
+        - 正常结束/返回菜单：keep_audio=True（音乐由 Runtime/预览接管）。
+        - 失败/放弃：keep_audio=False（立即停声）。
+        """
         self.state = self.ENDED
+        if not keep_audio:
+            self.music.stop()
 
     # ---- 主更新 ----
 
@@ -187,18 +237,19 @@ class GameSession:
             self._auto_lost(now)
 
         self._sample_health(now)
-        self.scheduler.update(now, status)
+        self.music.update(now, status)
 
         if self.health.value <= 0 and not self.invincible:
-            # 不死模式（如 -play C）血量归零不结束；正常模式归零结束
+            # 失败：立即结束音乐（尾奏不播），由 Runtime 进入失败结算
             self.state = self.ENDED
-            self.fpga.stop_game()
-        elif self._all_resolved() and self._end_delay_start_tick is None and now >= self.song_total_tick:
-            self._end_delay_start_tick = now
-        elif self._end_delay_start_tick is not None:
-            if now - self._end_delay_start_tick >= ms_to_tick(CONFIG.TIMING.SONG_END_DELAY_MS):
+            self.music.stop()
+        elif self._all_resolved():
+            # 最后一个 key 判定完成：等待 OUTRO_WAIT_MS 后结束。
+            # 音乐不停：剩余音乐 = 尾奏，由 Runtime 跨过场继续播放。
+            if self._end_delay_start_tick is None:
+                self._end_delay_start_tick = now
+            elif now - self._end_delay_start_tick >= ms_to_tick(CONFIG.TIMING.OUTRO_WAIT_MS):
                 self.state = self.ENDED
-                self.fpga.stop_game()
 
     def _jitter_tick(self, unit_id: int) -> int:
         """模拟人手抖：±autoplay_jitter_ms 随机偏移，每个判定单元固定采样一次。"""
@@ -331,6 +382,44 @@ class GameSession:
                 return False
         return True
 
+    def overlay_state(self) -> Optional[BreakOverlayState]:
+        """休息倒计时遮盖状态（前奏 / 中场休息），渲染层只读。
+
+        前奏：游戏开始淡入 1s；剩 1s 淡出（与第一个 key 到达同时完全移出）。
+        REPLAY：遮盖直接显示（无淡入），倒计时从 03 开始。
+        中场休息：休息开始淡入、剩 1s 淡出。
+        """
+        now = self.clock.current_game_tick
+        fade_tick = ms_to_tick(CONFIG.TIMING.BREAK_FADE_MS)
+
+        if self.has_intro and now < self.intro_tick:
+            remaining = self.intro_tick - now
+            if remaining <= fade_tick:
+                # 剩余 1s：淡出，与 key 到达同时完全移出
+                return BreakOverlayState(
+                    remaining_tick=remaining, total_tick=self.intro_tick, fade="out",
+                    fade_elapsed_ms=max(0, int(tick_to_ms(now - (self.intro_tick - fade_tick)))))
+            if self.intro_fade_in and now < fade_tick:
+                # 关卡开始淡入（0~1s）
+                return BreakOverlayState(
+                    remaining_tick=remaining, total_tick=self.intro_tick, fade="in",
+                    fade_elapsed_ms=max(0, int(tick_to_ms(now))))
+            return BreakOverlayState(remaining_tick=remaining, total_tick=self.intro_tick)
+
+        for start, end in self._breaks:
+            if start <= now < end:
+                remaining = end - now
+                if remaining <= fade_tick:
+                    return BreakOverlayState(
+                        remaining_tick=remaining, total_tick=end - start, fade="out",
+                        fade_elapsed_ms=max(0, int(tick_to_ms(now - (end - fade_tick)))))
+                if now - start < fade_tick:
+                    return BreakOverlayState(
+                        remaining_tick=remaining, total_tick=end - start, fade="in",
+                        fade_elapsed_ms=max(0, int(tick_to_ms(now - start))))
+                return BreakOverlayState(remaining_tick=remaining, total_tick=end - start)
+        return None
+
     def _status(self):
         return self.fpga.poll()[1]
 
@@ -386,4 +475,6 @@ class GameSession:
             song_time_tick=now, song_total_tick=self.song_total_tick,
             song_title=self.package.meta.title,
             notes=notes, judgments=judgments,
+            song_elapsed_tick=now - self.intro_tick,
+            overlay=self.overlay_state(),
         )

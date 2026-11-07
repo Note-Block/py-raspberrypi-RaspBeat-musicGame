@@ -13,10 +13,11 @@ from content.models import GameResult, State
 from content.song_catalog import RANDOM_ENTRY, SongCatalog
 from audio.loop_music import LoopMusicPlayer
 from audio.preview_music import PreviewMusicPlayer
+from audio.song_stream import SongStreamPlayer
 from core.game_clock import GameClock
 from core.loader import CatalogLoader
 from core.state_machine import StateMachine
-from gameplay.game_session import GameSession
+from gameplay.game_session import GameSession, replay_skip_ms
 from hardware.fpga_link import FpgaLink
 from render.framebuffer import Framebuffer
 from render.screens.base import RenderContext
@@ -73,6 +74,10 @@ class Runtime:
         self.title_music = LoopMusicPlayer(self.fpga, mute=title_menu_mute)
         self.result_music = LoopMusicPlayer(self.fpga)
         self.preview = PreviewMusicPlayer(self.fpga, mute=title_menu_mute)
+        # 尾奏：关卡音乐流在会话结束后移交到这里继续播（跨关门/加载/开门）
+        self._outro_music: Optional[SongStreamPlayer] = None
+        self._result_bgm_started = False
+        self._result_bgm_pending = False
 
         # 加载
         self.load_progress = 0.0        # 真实进度
@@ -165,6 +170,29 @@ class Runtime:
         elif self._wipe == "opening":
             if self.door.is_open:
                 self._wipe = None
+                # 结束展示开门瞬间：若尾奏已播完（或没有尾奏），起结算 BGM；
+                # 否则等尾奏播完再起（step 中检查）。
+                if (self.sm.state is State.RESULT and not self._result_bgm_started
+                        and self.current_result is not None):
+                    if self._outro_music is None or not self._outro_music.active \
+                            or self._outro_music.finished:
+                        self._start_result_bgm()
+                    else:
+                        self._result_bgm_pending = True
+
+    def _start_result_bgm(self) -> None:
+        self._result_bgm_started = True
+        self._result_bgm_pending = False
+        if self.current_result is not None:
+            self.result_music.start_for_status(self.current_result.status)
+
+    def _feed_outro_music(self, status) -> None:
+        """尾奏续播：RESULT/过场期间持续喂关卡音乐流；播完触发 pending 的结算 BGM。"""
+        if self._outro_music is not None and self._outro_music.active:
+            self._outro_music.update(status.game_tick, status)
+            if self._outro_music.finished and self._result_bgm_pending \
+                    and self.sm.state is State.RESULT:
+                self._start_result_bgm()
 
     @property
     def wiping(self) -> bool:
@@ -179,7 +207,13 @@ class Runtime:
             self._stop_session()
             self.preview.stop()
             self.title_music.stop()
-            self._start_game(song_id)
+            # REPLAY：有前奏时跳到「前奏还剩 3s」的位置
+            skip_ms = 0
+            if payload.get("replay") and song_id is not None:
+                pkg = self.catalog.get(song_id)
+                if pkg is not None:
+                    skip_ms = replay_skip_ms(pkg, CONFIG.TIMING.START_DELAY_MS)
+            self._start_game(song_id, skip_ms=skip_ms)
         elif to_state is State.PLAYING:
             if payload.get("command") == "continue" and self.session is not None:
                 if self.session.state == GameSession.PAUSE:
@@ -188,12 +222,23 @@ class Runtime:
             if "return_to" not in payload:
                 payload["return_to"] = self._return_song_id
             self.result_music.stop()
-            self._stop_session()
+            entry = payload.get("return_to") or RANDOM_ENTRY
+            stream: Optional[SongStreamPlayer] = None
+            if self._outro_music is not None and self._outro_music.active:
+                stream = self._outro_music        # 结算返回：尾奏未完 -> 接管
+                self._outro_music = None
+            elif self.session is not None and self.session.state == GameSession.PAUSE:
+                # 暂停返回菜单：音乐继续 = 视为尾奏 / 预览第一遍
+                self.session.stop(keep_audio=True)
+                stream = self.session.music
+                self.fpga.resume_game()            # 解冻计时器，让音乐续播
+            self._stop_session(keep_audio=stream is not None)
             self.current_result = None
+            if stream is not None and stream.active and not stream.finished:
+                self.preview.takeover(stream, entry)
         elif to_state is State.RESULT:
-            # 开门瞬间开始结算 BGM（P/F/C -> complete.mid，L -> fail.mid）
-            if self.current_result is not None:
-                self.result_music.start_for_status(self.current_result.status)
+            # 结算 BGM 不在开门前起：等 max(尾奏结束, 开门瞬间)（见 _advance_wipe/step）
+            self._result_bgm_started = False
         elif to_state is State.TITLE:
             pass
         elif to_state is State.EXIT_CONFIRM:
@@ -203,6 +248,9 @@ class Runtime:
             self.title_music.stop()
             self.result_music.stop()
             self.preview.stop()
+            if self._outro_music is not None:
+                self._outro_music.stop()
+                self._outro_music = None
             self.shutdown = True
 
     def start_title_music(self) -> None:
@@ -215,6 +263,9 @@ class Runtime:
         self.title_music.stop()
         self.result_music.stop()
         self.preview.stop()
+        if self._outro_music is not None:
+            self._outro_music.stop()
+            self._outro_music = None
         self.fpga.stop_game()
         self.fpga.clear_audio()
 
@@ -326,7 +377,7 @@ class Runtime:
 
     # ---- 游戏 ----
 
-    def _start_game(self, song_id: Optional[str]) -> None:
+    def _start_game(self, song_id: Optional[str], skip_ms: int = 0) -> None:
         if song_id is None:
             return
         pkg = self.catalog.get(song_id)
@@ -342,12 +393,13 @@ class Runtime:
             autoplay_jitter_ms=self.autoplay_jitter_ms,
             mute=self.level_mute,
             invincible=self.invincible,
+            skip_ms=skip_ms,
         )
         self.session.prepare()
 
-    def _stop_session(self) -> None:
+    def _stop_session(self, keep_audio: bool = False) -> None:
         if self.session is not None:
-            self.session.stop()
+            self.session.stop(keep_audio=keep_audio)
         self.session = None
 
     def _prepare_result(self, now_ms: int) -> None:
@@ -363,10 +415,14 @@ class Runtime:
         except OSError as exc:
             self.load_errors.append(f"grade.json 写入失败: {exc}")
         self._result_shot_pending = True   # 截图延后到门全开后
-        self._stop_session()
+        # 音乐移交：正常结束保留音乐流（尾奏继续），失败时流已停止
+        stream = self.session.music
+        if stream.active and not stream.finished:
+            self._outro_music = stream
+        self._stop_session(keep_audio=self._outro_music is not None)
 
     def _finish_game(self, now_ms: int) -> None:
-        """关卡结束：关门 -> 生成结果 -> 开门（开门瞬间播放结算 BGM）。"""
+        """关卡结束：关门 -> 生成结果 -> 开门（尾奏跨过场不断）。"""
         if self._wipe is not None:
             return
         self._begin_wipe(State.RESULT, {}, on_closed=self._prepare_result)
@@ -420,6 +476,7 @@ class Runtime:
         self.sm.update(now_ms)
         if state is State.RESULT:
             self.result_music.update(status)
+            self._feed_outro_music(status)
         elif state is State.SONG_SELECT:
             self.preview.update(now_ms, status)
         elif state is State.TITLE:
@@ -433,7 +490,11 @@ class Runtime:
                 self._transition_now(State.PLAYING, {})
         elif state is State.PLAYING:
             if self._wipe is not None:
-                return      # 关门/开门过场中：冻结关卡，避免重复触发结束
+                # 关门/开门过场中：冻结关卡判定，但继续喂音乐（尾奏不断）
+                if self.session is not None and self.session.state == GameSession.ENDED:
+                    _, st = self.fpga.poll()
+                    self.session.music.update(st.game_tick, st)
+                return
             if self.session is not None:
                 self.session.tick()
                 if self.session.state == GameSession.ENDED:
@@ -455,4 +516,7 @@ class Runtime:
         self.title_music.stop()
         self.result_music.stop()
         self.preview.stop()
+        if self._outro_music is not None:
+            self._outro_music.stop()
+            self._outro_music = None
         self.fpga.close()

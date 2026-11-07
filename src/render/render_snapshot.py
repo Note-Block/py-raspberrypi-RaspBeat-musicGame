@@ -20,13 +20,30 @@ class NoteRenderInfo:
 
 
 @dataclass(frozen=True)
+class BreakOverlayState:
+    """休息倒计时遮盖的当前状态（GameSession 每帧计算，渲染层只读）。
+
+    remaining_tick / total_tick：剩余与总时长（游戏 tick）。
+    fade："in" 淡入中 / "out" 淡出中 / "none" 无动画（完全遮盖）。
+    fade_elapsed_ms：淡入/淡出已进行时长（0 = 动画起点）。
+    """
+    remaining_tick: int
+    total_tick: int
+    fade: str = "none"
+    fade_elapsed_ms: int = 0
+
+
+@dataclass(frozen=True)
 class GameplaySnapshot:
     score: int
     grade: Grade
     health: int
     combo: int
-    song_time_tick: int
+    song_time_tick: int          # 原始游戏时间（音符渲染/判定显示用）
     song_total_tick: int
     song_title: str
     notes: Tuple[NoteRenderInfo, ...]
     judgments: Tuple[JudgmentDisplay, ...]
+    # 负时间/休息倒计时
+    song_elapsed_tick: int = 0            # 相对第一个 key 的歌曲时间（前奏为负）
+    overlay: Optional[BreakOverlayState] = None

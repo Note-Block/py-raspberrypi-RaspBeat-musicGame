@@ -15,7 +15,7 @@ from typing import List, Tuple
 import mido
 
 from config import CONFIG, ms_to_tick
-from .models import MusicNote, TempoMap
+from .models import BreakSpan, MusicNote, TempoMap
 
 
 def parse_fl_channel(track_name: str) -> int:
@@ -48,6 +48,7 @@ class MidiParseResult:
     music_notes: List[MusicNote] = field(default_factory=list)
     chart_notes_raw: List[RawNote] = field(default_factory=list)
     chart_pitch_errors: List[RawNote] = field(default_factory=list)
+    break_notes: List[BreakSpan] = field(default_factory=list)
 
 
 def _iter_tempo_events(midi: mido.MidiFile) -> List[Tuple[int, int]]:
@@ -113,6 +114,7 @@ def parse_midi(path: Path) -> MidiParseResult:
     music_channels = CONFIG.MIDI.MUSIC_CHANNELS
     single_ch = CONFIG.MIDI.CHART_SINGLE_CHANNEL
     long_ch = CONFIG.MIDI.CHART_LONG_CHANNEL
+    break_ch = CONFIG.MIDI.BREAK_CHANNEL
     shift = CONFIG.MIDI.OCTAVE_SHIFT
     for rn in raw_notes:
         if rn.fl_channel in music_channels:
@@ -131,5 +133,15 @@ def parse_midi(path: Path) -> MidiParseResult:
                 result.chart_notes_raw.append(rn)
             else:
                 result.chart_pitch_errors.append(rn)
+        elif rn.fl_channel == break_ch:
+            # track9：休息控制轨。音高无限制；note_on/note_off 即休息起止。
+            result.break_notes.append(BreakSpan(
+                start_time=ms_to_tick(tempo_map.tick_to_ms(rn.start_tick)),
+                end_time=ms_to_tick(tempo_map.tick_to_ms(rn.end_tick)),
+                track_index=rn.track_index,
+                source_index=rn.source_index,
+                start_tick=rn.start_tick,
+                end_tick=rn.end_tick,
+            ))
         # 其他 fl_channel（含 -1）一律忽略
     return result

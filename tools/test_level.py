@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from config import CONFIG  # noqa: E402
 from content.song_loader import load_song  # noqa: E402
 from core.game_clock import GameClock  # noqa: E402
-from gameplay.game_session import GameSession  # noqa: E402
+from gameplay.game_session import GameSession, replay_skip_ms  # noqa: E402
 from render.framebuffer import Framebuffer  # noqa: E402
 from render.screens.base import RenderContext  # noqa: E402
 from render.screens.gameplay import GameplayScreen  # noqa: E402
@@ -242,10 +242,12 @@ def main(argv) -> int:
                         display.write(fb)
                         time.sleep(0.01)
                     session.stop()
+                    # REPLAY：有前奏时跳过前奏，直接来到「前奏还剩 3s」的位置
                     session = GameSession(pkg, fpga, clock, autoplay=autoplay,
                                           start_delay_ms=CONFIG.TIMING.START_DELAY_MS,
                                           autoplay_jitter_ms=JITTER_MS[play_mode],
-                                          mute=silence, invincible=invincible)
+                                          mute=silence, invincible=invincible,
+                                          skip_ms=replay_skip_ms(pkg, CONFIG.TIMING.START_DELAY_MS))
                     session.prepare()
                     session.begin_prepare(0)
                     app = _PlayApp(session)
@@ -285,11 +287,15 @@ def main(argv) -> int:
     except KeyboardInterrupt:
         print("已退出")
     finally:
-        session.stop()
+        # 正常通关：保留音乐流（尾奏继续跨门播放）；失败时音乐已停止
+        keep_stream = None
+        if completed and session.music.active and not session.music.finished:
+            keep_stream = session.music
+        session.stop(keep_audio=keep_stream is not None)
 
     # ---- 结算阶段：关门 -> 加载结算 -> 开门（开门瞬间起 BGM） ----
     if completed:
-        # 关卡结束：关门（200ms 动画盖住最后一帧）
+        # 关卡结束：关门（200ms 动画盖住最后一帧）。尾奏在门后继续播
         close_t0 = time.monotonic()
         door.start_close(0)
         while not door.is_closed:
@@ -298,15 +304,15 @@ def main(argv) -> int:
             screen.render(fb)
             door.update(now_ms)
             door.render(fb)
+            if keep_stream is not None:
+                _, st = fpga.poll()
+                keep_stream.update(st.game_tick, st)
             display.write(fb)
             time.sleep(0.01)
 
         from datetime import datetime
         from content.song_catalog import build_catalog
         game_result = session.finish(datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
-        # 完整通关停留 1s 再进入结束统计；失败(L)立即进入（门已关上，等待发生在门后）
-        if game_result.status.value != "L":
-            time.sleep(1.0)
         print(f"结算：{game_result.song_id} Grade={game_result.grade.value} "
               f"Score={game_result.score} Status={game_result.status.value}")
         print(f"  PURE={game_result.pure} FAR={game_result.far} LOST={game_result.lost} "
@@ -321,17 +327,26 @@ def main(argv) -> int:
             music = ResultMusicPlayer(fpga)
         print(f"结算界面显示中：等待 {CONFIG.TIMING.RESULT_RETURN_DELAY_MS // 1000}s 后按 K5 退出（Ctrl+C 也可）")
         result_t0 = time.monotonic()
-        # 开门动画开始的瞬间播放结算 BGM
+        # 开门：结算 BGM 在 max(尾奏结束, 开门瞬间) 开始循环
         door.start_open(0)
-        if music is not None:
+        bgm_started = False
+        if music is not None and (keep_stream is None or keep_stream.finished):
             music.start_for_status(game_result.status)
+            bgm_started = True
             print(f"  结算 BGM：{'fail.mid' if game_result.status.value == 'L' else 'complete.mid'} 循环播放")
-        else:
+        elif music is None:
             print("  结算界面静音（-SS）")
+        else:
+            print("  尾奏继续播放，结束后接结算 BGM")
         try:
             while True:
                 now_ms = int((time.monotonic() - result_t0) * 1000)
                 events, status = fpga.poll()
+                if keep_stream is not None:
+                    keep_stream.update(status.game_tick, status)
+                    if keep_stream.finished and music is not None and not bgm_started:
+                        music.start_for_status(game_result.status)
+                        bgm_started = True
                 if music is not None:
                     music.update(status.game_tick, status)
                 if use_fake:

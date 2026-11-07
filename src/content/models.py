@@ -247,6 +247,21 @@ class GameResult:
 
 
 @dataclass(frozen=True)
+class BreakSpan:
+    """track9 中场休息：note_on=休息开始，note_off=休息结束。时间均为 Game tick。"""
+    start_time: int
+    end_time: int
+    track_index: int
+    source_index: int
+    start_tick: int = 0   # MIDI tick（调试/排序用）
+    end_tick: int = 0
+
+    @property
+    def duration(self) -> int:
+        return self.end_time - self.start_time
+
+
+@dataclass(frozen=True)
 class SongPackage:
     """一首歌加载/验证后的完整包，供 GameSession 直接使用。"""
     meta: SongMeta
@@ -254,6 +269,7 @@ class SongPackage:
     music_notes: Tuple[MusicNote, ...]
     chart_notes: Tuple[ChartNote, ...]
     bpm: float
+    breaks: Tuple[BreakSpan, ...] = ()
 
     @property
     def song_id(self) -> str:

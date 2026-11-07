@@ -300,3 +300,83 @@ def test_pause_menu_flow(tmp_path, monkeypatch):
     assert rt.sm.state is State.SONG_SELECT
     assert rt.session is None
     rt.close()
+
+
+# ---- 尾奏 / 接管 ----
+
+
+def test_outro_continues_into_result_then_bgm(tmp_path, monkeypatch):
+    """尾奏跨关门/加载/开门不断；结算 BGM 在尾奏结束后开始循环。"""
+    rt, fpga = _rt(tmp_path, monkeypatch, autoplay=True)
+    rt.boot()
+    t = goto_song_select(rt, fpga, 0)
+    # checkpoint：最后一个 key 在 177.9s，歌曲总长 204.2s -> 尾奏 ~26s
+    t = goto_song(rt, fpga, t, "checkpoint")
+    rt.step(t)
+    rt.step(t + CONFIG.TIMING.PREPARE_MS + 100)
+    assert rt.sm.state is State.PLAYING
+    t += CONFIG.TIMING.PREPARE_MS + 200
+
+    # 自动演奏快进直到结算界面
+    for _ in range(800):
+        fpga.advance(500)
+        t += 20
+        rt.step(t)
+        if rt.sm.state is State.RESULT:
+            break
+    assert rt.sm.state is State.RESULT
+    assert rt._outro_music is not None and rt._outro_music.active
+    assert not rt.result_music.active          # 尾奏未完：结算 BGM 未起
+
+    # 尾奏播完 -> 结算 BGM 循环
+    for _ in range(400):
+        fpga.advance(500)
+        t += 20
+        rt.step(t)
+        if rt.result_music.active:
+            break
+    assert rt.result_music.active
+    rt.close()
+
+
+def test_pause_back_to_menu_takes_over_music(tmp_path, monkeypatch):
+    """暂停返回菜单：音乐继续播放（接管为预览第一遍）；滚动菜单可打断。"""
+    rt, fpga = _rt(tmp_path, monkeypatch)
+    rt.boot()
+    t = goto_song_select(rt, fpga, 0)
+    t = goto_song(rt, fpga, t, "testSong")
+    rt.step(t)
+    rt.step(t + CONFIG.TIMING.PREPARE_MS + 100)
+    assert rt.sm.state is State.PLAYING
+    base = t + CONFIG.TIMING.PREPARE_MS + 200
+
+    # 暂停
+    fpga.advance(2000)
+    rt.step(base)
+    fpga.inject_input(Key.K5, InputType.DOWN)
+    fpga.advance(600)
+    rt.step(base + 100)
+    assert rt.sm.state is State.PAUSE
+
+    # BACK_TO_MENU：2x K4 -> K2
+    for i in range(2):
+        fpga.inject_input(Key.K4, InputType.DOWN)
+        fpga.inject_input(Key.K4, InputType.UP)
+        rt.step(base + 200 + i * 20)
+    fpga.inject_input(Key.K2, InputType.DOWN)
+    fpga.inject_input(Key.K2, InputType.UP)
+    t2 = settle(rt, base + 260)
+    assert rt.sm.state is State.SONG_SELECT
+    assert rt.preview._stream is not None      # 尾奏接管
+    assert rt.preview.active
+    assert rt.session is None
+
+    # 滚动菜单（向上切歌）-> 防抖后切歌，打断尾奏接管
+    fpga.inject_input(Key.K1, InputType.DOWN)
+    fpga.inject_input(Key.K1, InputType.UP)
+    rt.step(t2)
+    t3 = t2 + CONFIG.TIMING.PREVIEW_SWITCH_DEBOUNCE_MS + 30
+    rt.step(t3)
+    assert rt.preview._stream is None
+    assert rt.preview.song_id is not None and rt.preview.song_id != "testSong"
+    rt.close()

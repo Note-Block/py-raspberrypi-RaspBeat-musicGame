@@ -157,3 +157,77 @@ def test_validate_grade_json_consistency(tmp_path):
     p.write_text(json.dumps({"s": {"best_score": 800, "best_status": "P"}}), encoding="utf-8")
     errs = validate_grade_json(p)
     assert any(e.error_code == "GRADE_P_INCONSISTENT" for e in errs)
+
+
+# ---- track9 中场休息解析与校验 ----
+
+
+def _write_midi(tmp_path, break_on, break_dur_beats, key_times_beats, key_dur_beats=1):
+    """构造测试 MIDI：音乐轨 + track10 谱面 + track9 休息。120BPM，480tick/拍。"""
+    import mido
+    mid = mido.MidiFile(ticks_per_beat=480)
+    t_music = mido.MidiTrack(); t_music.name = "3x Osc 1"
+    t_music.append(mido.MetaMessage("set_tempo", tempo=500000, time=0))
+    t_music.append(mido.Message("note_on", channel=0, note=60, velocity=100, time=0))
+    t_music.append(mido.Message("note_off", channel=0, note=60, velocity=0, time=480 * 4))
+    t_music.append(mido.MetaMessage("end_of_track", time=0))
+    t_keys = mido.MidiTrack(); t_keys.name = "Keys 10"
+    t = 0
+    for kb in key_times_beats:
+        t_keys.append(mido.Message("note_on", channel=9, note=10, velocity=100, time=480 * kb - t))
+        t = 480 * kb
+        t_keys.append(mido.Message("note_off", channel=9, note=10, velocity=0, time=480 * key_dur_beats))
+        t += 480 * key_dur_beats
+    t_keys.append(mido.MetaMessage("end_of_track", time=0))
+    t_break = mido.MidiTrack(); t_break.name = "Break 9"
+    t_break.append(mido.Message("note_on", channel=8, note=42, velocity=100, time=480 * break_on))
+    t_break.append(mido.Message("note_off", channel=8, note=42, velocity=0, time=480 * break_dur_beats))
+    t_break.append(mido.MetaMessage("end_of_track", time=0))
+    mid.tracks = [t_music, t_keys, t_break]
+    p = tmp_path / "b.mid"
+    mid.save(str(p))
+    return p
+
+
+def test_track9_valid_break_parsed(tmp_path):
+    from content.midi_parser import parse_midi
+    from content.validator import validate_breaks
+    # key 在 3s / 12s；休息 5s~10s（6 拍=3s? 480tick/拍@500ms -> 6拍=3s）
+    p = _write_midi(tmp_path, break_on=10, break_dur_beats=6,
+                    key_times_beats=[6, 24])
+    r = parse_midi(p)
+    assert len(r.break_notes) == 1
+    errs = validate_breaks(r.break_notes, r.chart_notes_raw, r.tempo_map)
+    assert [e.error_code for e in errs] == []
+
+
+def test_track9_too_short_rejected(tmp_path):
+    from content.midi_parser import parse_midi
+    from content.validator import validate_breaks
+    p = _write_midi(tmp_path, break_on=10, break_dur_beats=4,   # 2s < 3s
+                    key_times_beats=[6, 24])
+    r = parse_midi(p)
+    codes = {e.error_code for e in validate_breaks(r.break_notes, r.chart_notes_raw, r.tempo_map)}
+    assert "BREAK_TOO_SHORT" in codes
+
+
+def test_track9_chart_overlap_rejected(tmp_path):
+    from content.midi_parser import parse_midi
+    from content.validator import validate_breaks
+    # 休息 5s~8s（6 拍=3s），key 在 6s（与休息重叠）
+    p = _write_midi(tmp_path, break_on=10, break_dur_beats=6,
+                    key_times_beats=[6, 12, 24])
+    r = parse_midi(p)
+    codes = {e.error_code for e in validate_breaks(r.break_notes, r.chart_notes_raw, r.tempo_map)}
+    assert "BREAK_CHART_OVERLAP" in codes
+
+
+def test_track9_before_first_key_rejected(tmp_path):
+    from content.midi_parser import parse_midi
+    from content.validator import validate_breaks
+    # 休息 2s~6s，第一个 key 在 6s -> 休息在首个 key 之前
+    p = _write_midi(tmp_path, break_on=4, break_dur_beats=8,
+                    key_times_beats=[12, 24])
+    r = parse_midi(p)
+    codes = {e.error_code for e in validate_breaks(r.break_notes, r.chart_notes_raw, r.tempo_map)}
+    assert "BREAK_BEFORE_FIRST_KEY" in codes

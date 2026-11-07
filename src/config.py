@@ -41,8 +41,15 @@ class _Timing:
 
     PREPARE_MS = 3000
     NOTE_ADVANCE_MS = 3200        # 下落速度，提前多少 ms
-    SONG_END_DELAY_MS = 3000
+    AUDIO_MAX_EVENTS_PER_FRAME = 128   # 单帧最多下发的音频事件数（防爆量/防 FPGA FIFO 溢出）
+    OUTRO_WAIT_MS = 1000          # 最后一个 key 判定完成后再等待 1s 进入结束展示
     START_DELAY_MS = 1000           # 关卡开始后静默时长
+    # 前奏（负时间）：第一个 key 到达判定线的时间（含 START_DELAY）
+    INTRO_KEY_THRESHOLD_MS = 4000   # 前 4s 内就有 key -> 无前奏（不遮盖）
+    REPLAY_INTRO_REMAIN_MS = 3000   # REPLAY 跳到「前奏还剩 3s」的位置
+    BREAK_FADE_MS = 1000            # 休息倒计时淡入/淡出动画时长
+    BREAK_FADE_SHIFT_PX = 22        # 淡出向下移动的像素数（整张遮盖出屏）
+    BREAK_FADE_EASING = "CUBIC_OUT"
 
     TITLE_FLASH_PERIOD_MS = 500
     TITLE_FLASH_ON_MS = 300
@@ -96,6 +103,8 @@ class _Midi:
     MUSIC_CHANNELS = frozenset({1, 2, 3, 4, 5})
     CHART_SINGLE_CHANNEL = 10
     CHART_LONG_CHANNEL = 11
+    BREAK_CHANNEL = 9                    # track9：中场休息控制轨（音符首尾=休息起止）
+    BREAK_MIN_MS = 3000                  # 休息最短时长（淡入1s+淡出1s 不重叠）
     CHART_NOTE_PITCHES = frozenset({10, 11, 12, 13})
     # 谱面音高 -> lane（10->T4, 11->T3, 12->T2, 13->T1）
     PITCH_TO_LANE = {10: 4, 11: 3, 12: 2, 13: 1}
@@ -195,6 +204,14 @@ class _Ui:
     GAME_TITLE_POS = (2, 12)             # 右上角参考系
     JUDGMENT_POS = {1: (11, 3), 2: (43, 3), 3: (72, 3), 4: (103, 3)}
 
+    # 休息倒计时（遮盖图像左下角为参考系；动画时整体随遮盖移动）
+    BREAK_DIGIT_TENS_POS = (58, 8)       # 十位（scoreNumFont）
+    BREAK_DIGIT_ONES_POS = (65, 8)       # 个位
+    BREAK_BAR_100_P1 = (1, 3)            # 条形 100%：满宽
+    BREAK_BAR_100_P2 = (128, 5)
+    BREAK_BAR_0_P1 = (64, 3)             # 条形 0%：中间消失
+    BREAK_BAR_0_P2 = (65, 5)
+
     # 暂停
     PAUSE_BG_P1 = (1, 54)
     PAUSE_BG_P2 = (128, 10)
@@ -284,6 +301,7 @@ class _Paths:
 
     GAME_HEALTH = RES_DIR / "game" / "health.png"
     GAME_SONG_TIME = RES_DIR / "game" / "songTime.png"
+    GAME_BREAK_BG = RES_DIR / "game" / "breakBg.png"
 
     PAUSE_TITLE = RES_DIR / "pause" / "pauseTitle.png"
     PAUSE_OPTION = RES_DIR / "pause" / "option.png"
