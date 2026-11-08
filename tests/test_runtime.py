@@ -1,5 +1,5 @@
 """Runtime 集成测试：加载 → 标题 → 菜单 → 关卡 → 结算（FakeFpgaLink + FakeDisplay）。"""
-from config import CONFIG
+from config import CONFIG, ms_to_tick
 from content.models import InputType, Key, State
 from core.runtime import Runtime
 from gameplay.game_session import GameSession
@@ -175,6 +175,72 @@ def test_result_back_to_menu_keeps_selection(tmp_path, monkeypatch):
     t = settle(rt, t + CONFIG.TIMING.RESULT_RETURN_DELAY_MS + 100)
     assert rt.sm.state is State.SONG_SELECT
     assert rt.sm.screen.entries[rt.sm.screen.index] == "testSong"
+    rt.close()
+
+
+def test_result_back_to_menu_outro_takeover_seamless(tmp_path, monkeypatch):
+    """结算画面返回菜单：未播完的尾奏无缝接管，FPGA 计时器不被打断。"""
+    rt, fpga = _rt(tmp_path, monkeypatch, autoplay=True)
+    rt.boot()
+    t = goto_song_select(rt, fpga, 0)
+    t = goto_song(rt, fpga, t, "checkpoint")     # 尾奏 ~25s
+    rt.step(t)
+    rt.step(t + CONFIG.TIMING.PREPARE_MS + 100)
+    t += CONFIG.TIMING.PREPARE_MS + 200
+    assert rt.sm.state is State.PLAYING
+
+    # 快速推进到最后一个 key 判定附近（175s），之后 1:1 推进
+    # （避免 50x 压缩让关门过场吞掉尾奏）
+    while fpga.game_tick < ms_to_tick(175000):
+        fpga.advance(1000)
+        t += 16
+        rt.step(t)
+    for _ in range(1600):
+        fpga.advance(20)
+        t += 20
+        rt.step(t)
+        if rt.sm.state is State.RESULT:
+            break
+    assert rt.sm.state is State.RESULT
+    assert rt._outro_music is not None and rt._outro_music.active
+    while rt.wiping:
+        t += 16
+        rt.step(t)
+
+    # 结算开始瞬间尾奏应有充足剩余（>15s），够返回菜单时接管
+    assert rt._outro_music.remaining_tick(fpga.game_tick) > ms_to_tick(15000)
+
+    # 等结算等待期过，按 K5 返回菜单（尾奏未完）
+    t += CONFIG.TIMING.RESULT_RETURN_DELAY_MS + 50
+    rt.step(t)
+    fpga.inject_input(Key.K5, InputType.DOWN)
+    rt.step(t)
+    t = settle(rt, t)
+    assert rt.sm.state is State.SONG_SELECT
+    assert rt._outro_music is None
+    assert rt.preview._stream is not None and rt.preview._stream.active
+
+    # 接管后计时器继续走（未被 result_music.stop() 复位）
+    before = fpga.game_tick
+    fpga.advance(500)
+    t += 20
+    rt.step(t)
+    assert fpga.game_tick == before + ms_to_tick(500)
+    assert rt.preview._stream is not None
+
+    # 尾奏播完：无缝切换为「从头整曲循环」
+    while rt.preview._stream is not None \
+            and rt.preview._stream.remaining_tick(fpga.game_tick) > 0:
+        fpga.advance(1000)
+        t += 16
+        rt.step(t)
+    assert rt.preview._stream is None           # 已切到循环播放
+    assert rt.preview.active and rt.preview.song_id == "checkpoint"
+    assert fpga.game_tick < ms_to_tick(2000)    # 循环以新计时基准从头开始
+    fpga.advance(500)
+    t += 16
+    rt.step(t)
+    assert fpga._audio_sent                     # 新循环已在发事件
     rt.close()
 
 

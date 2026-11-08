@@ -72,6 +72,15 @@ class LoopMusicPlayer:
         return self.start_midi(CONFIG.PATHS.RES_DIR / "score" / f"{name}.mid")
 
     def stop(self) -> None:
+        if not self.active:
+            # 未激活：只清理本地状态，绝不能动 FPGA（stop_game 会复位计时器、
+            # clear_audio 会清掉正在播的尾奏——例如结算返回菜单时的误杀）
+            self.source = None
+            self._loop_events = []
+            self._loop_tick = 0
+            self.events = []
+            self.cursor = 0
+            return
         self.active = False
         self.source = None
         self._loop_events = []
