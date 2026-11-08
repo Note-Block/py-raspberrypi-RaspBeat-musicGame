@@ -141,6 +141,42 @@ class SongStreamPlayer:
 
     # ---- 主循环 ----
 
+    def preload(self, status: FpgaStatus) -> None:
+        """PREPARE 阶段预装 lookahead 事件，但跳过「开局即响」（target=当前 tick）
+        的事件：它们由 flush_start 在 start_game 后补发，避免准备期先发声。"""
+        if not self.active:
+            return
+        now_tick = status.game_tick
+        high = now_tick + self.high_tick
+        batch: List[AudioEvent] = []
+        limit = 0 if self.mute else self.max_batch
+        while (self.cursor < len(self.events)
+               and self.events[self.cursor].target_time <= high
+               and (limit == 0 or len(batch) < limit)):
+            e = self.events[self.cursor]
+            if e.target_time == now_tick:
+                break       # 开局即响：留给 flush_start
+            batch.append(e)
+            self.cursor += 1
+        if batch and not self.mute:
+            self.fpga.send_audio_events(batch)
+
+    def flush_start(self, status: FpgaStatus) -> None:
+        """开局瞬间补发当前 lookahead 内未发送的事件（含 tick=0 的截断续响），
+        与谱面同刻开始发声。"""
+        if not self.active:
+            return
+        high = status.game_tick + self.high_tick
+        batch: List[AudioEvent] = []
+        limit = 0 if self.mute else self.max_batch
+        while (self.cursor < len(self.events)
+               and self.events[self.cursor].target_time <= high
+               and (limit == 0 or len(batch) < limit)):
+            batch.append(self.events[self.cursor])
+            self.cursor += 1
+        if batch and not self.mute:
+            self.fpga.send_audio_events(batch)
+
     def update(self, now_tick: int, status: FpgaStatus) -> None:
         """低水位触发补充，发送到高水位。静音模式只推进游标、不下发。"""
         if not self.active:

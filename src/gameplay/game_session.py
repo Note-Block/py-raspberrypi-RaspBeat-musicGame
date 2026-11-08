@@ -65,7 +65,6 @@ class GameSession:
         skip_tick = ms_to_tick(skip_ms)
 
         # 开始前静默 delay_tick：音乐与谱面整体后移，玩家先看到空轨道准备。
-        # REPLAY（skip_ms>0）：再整体左移 skip_tick，跳到「前奏还剩 3s」的位置。
         if delay_tick:
             self.chart_notes = [
                 replace(n, head_time=n.head_time + delay_tick,
@@ -81,18 +80,13 @@ class GameSession:
             self.chart_notes = list(package.chart_notes)
             music_notes = list(package.music_notes)
         if skip_tick:
-            # 跳过部分谱面/音乐；跨界音符（start<skip<end）由 SongStreamPlayer 截断续响
+            # 跳过部分谱面。音乐不在 Session 侧左移：由 SongStreamPlayer 按
+            # skip 锚定（跨界音符截断续响），避免音乐被双重位移导致与谱面不同步
             self.chart_notes = [
                 replace(n, head_time=n.head_time - skip_tick,
                         tail_time=(n.tail_time - skip_tick) if n.tail_time is not None else None)
                 for n in self.chart_notes
                 if n.head_time >= skip_tick
-            ]
-            music_notes = [
-                replace(n, start_time=n.start_time - skip_tick,
-                        end_time=n.end_time - skip_tick)
-                for n in music_notes
-                if n.end_time > skip_tick
             ]
 
         units = build_units(self.chart_notes)
@@ -111,7 +105,7 @@ class GameSession:
         self._last_health_second = 0
         self.judgments: Dict[int, JudgmentDisplay] = {}
         self.note_by_id: Dict[int, ChartNote] = {n.note_id: n for n in self.chart_notes}
-        self.song_total_tick = ms_to_tick(package.total_ms) + delay_tick - skip_tick
+        self.song_total_tick = ms_to_tick(package.total_ms) + delay_tick
         # 前奏：第一个 key（含 START_DELAY 位移）到达判定线的游戏时刻。
         # 前 4s 内就有 key -> 无前奏；REPLAY 固定剩 3s。
         self.intro_tick = min((n.head_time for n in self.chart_notes), default=0)
@@ -143,8 +137,9 @@ class GameSession:
         # 音乐流：事件表以关卡开始为基准；REPLAY 跳过前奏时整体左移 skip_tick
         self.music.start(self.audio_events, self.song_total_tick,
                          skip_tick=self._skip_tick, source=self.package.song_id)
-        # 预装首批音频事件（GameTime=0 起的 3s lookahead）
-        self.music.update(0, self._status())
+        # 预装首批音频事件（3s lookahead）。开局即响（tick=0）的事件留到
+        # start_playing 补发：避免 PREPARE 倒计时期间（谱面未动）蜂鸣器先响
+        self.music.preload(self._status())
 
     def begin_prepare(self, now_ms: int) -> None:
         self.state = self.PREPARE
@@ -160,6 +155,8 @@ class GameSession:
         self.fpga.start_game()
         self.clock.start()
         self.state = self.PLAYING
+        # 开局即响的事件（REPLAY 跨界截断续响）此刻补发，与谱面同时开始
+        self.music.flush_start(self._status())
 
     def pause(self, pause_tick: int) -> None:
         """进入暂停：停声（清队列+停 Voice），HOLDING 长键按暂停时刻判定 Tail。"""

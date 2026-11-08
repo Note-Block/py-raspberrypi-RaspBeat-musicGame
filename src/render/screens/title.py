@@ -24,8 +24,7 @@ class TitleScreen(ScreenBase):
 
     def handle_event(self, event) -> Optional[StateChange]:
         if event.type is InputType.DOWN:
-            if self.app is not None:
-                self.app.stop_title_music()
+            # 标题音乐不停：继续播到门完全关上（on_transition SONG_SELECT 时停）
             return StateChange(to_state=State.SONG_SELECT)
         return None
 

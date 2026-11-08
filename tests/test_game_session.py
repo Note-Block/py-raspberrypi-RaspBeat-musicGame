@@ -4,7 +4,7 @@ from pathlib import Path
 
 from config import CONFIG, ms_to_tick
 from content.models import (
-    ChartNote, InputType, JudgmentType, Key, NoteType, SongMeta, SongPackage, TempoMap,
+    ChartNote, InputType, JudgmentType, Key, MusicNote, NoteType, SongMeta, SongPackage, TempoMap,
 )
 from core.game_clock import GameClock
 from gameplay.game_session import GameSession
@@ -419,3 +419,58 @@ def test_replay_skip_jumps_to_intro_remaining_3s():
     st = sess.overlay_state()
     assert st is not None and st.fade == "none"
     assert st.remaining_tick == T(3000)
+
+
+def test_replay_skip_music_aligned_and_silent_until_start():
+    """REPLAY 音乐只位移一次且准备期不发声：谱面与音乐同刻开始。"""
+    from gameplay.game_session import replay_skip_ms
+    # 第一 key 在 11s，delay 1s -> 判定线 12s；前奏 12s>4s，skip=9s
+    notes = [ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(11000))]
+    music = [
+        # 跨界：skip 时仍在响（歌曲 7.5s 起、长 0.8s -> 剩 0.3s 从 0 续响）
+        MusicNote(channel=1, midi_note=60, start_time=T(7500), end_time=T(8300),
+                  start_tick=0, end_tick=0, track_index=0, source_index=0),
+        # 恰在 skip 位置（歌曲 8s = skip-delay）-> 位移后 tick 0
+        MusicNote(channel=1, midi_note=62, start_time=T(8000), end_time=T(8200),
+                  start_tick=0, end_tick=0, track_index=0, source_index=1),
+        # 歌曲 9s -> 位移后 1s
+        MusicNote(channel=1, midi_note=64, start_time=T(9000), end_time=T(9200),
+                  start_tick=0, end_tick=0, track_index=0, source_index=2),
+        # 歌曲 12s -> 位移后 4s
+        MusicNote(channel=1, midi_note=65, start_time=T(12000), end_time=T(12300),
+                  start_tick=0, end_tick=0, track_index=0, source_index=3),
+    ]
+    meta = SongMeta(song_id="t", title="Test", artist="A", chart_author="C",
+                    preview_start_ms=0, preview_end_ms=1000,
+                    midi_path=Path("x.mid"), json_path=Path("x.json"),
+                    cover_path=Path("x.png"))
+    total_ticks = int(30000 * 96 / 500)
+    tm = TempoMap(ticks_per_beat=96, tempo_events=[(0, 500000)], total_ticks=total_ticks)
+    pkg = SongPackage(meta=meta, tempo_map=tm, music_notes=tuple(music),
+                      chart_notes=tuple(notes), bpm=120.0)
+    skip = replay_skip_ms(pkg, start_delay_ms=1000)
+    assert skip == 9000
+
+    fpga = FakeFpgaLink()
+    clock = GameClock()
+    sess = GameSession(pkg, fpga, clock, start_delay_ms=1000, skip_ms=skip)
+    assert sess.intro_tick == T(3000)          # 谱面：第一 key 3s 后到判定线
+    sess.prepare()
+
+    # 音乐只位移一次（不再双重位移）
+    by_note = {e.midi_note: e for e in sess.music.events}
+    assert len(sess.music.events) == 4
+    assert by_note[60].target_time == 0 and by_note[60].duration == T(300)
+    assert by_note[62].target_time == 0
+    assert by_note[64].target_time == T(1000)
+    assert by_note[65].target_time == T(4000)
+
+    # PREPARE 期间不发声（tick=0 事件被挡，整批延后到开局）
+    assert fpga._audio_sent == []
+    sess.start_playing()
+    assert [e.midi_note for e in fpga._audio_sent] == [60, 62, 64]  # ≤3s 已下发
+    assert fpga._audio_sent[0].duration == T(300)
+    # 开局后随 tick 推进，4s 事件按 lookahead 补发
+    fpga.advance(1100)
+    sess.tick()
+    assert any(e.midi_note == 65 for e in fpga._audio_sent)

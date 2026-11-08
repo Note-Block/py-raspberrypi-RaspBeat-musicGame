@@ -85,9 +85,10 @@ def test_title_to_menu_via_door(tmp_path, monkeypatch):
     fpga.inject_input(Key.K1, InputType.DOWN)
     rt.step(0)
     assert rt.wiping                            # 按任意键后进入关门过场
+    assert rt.title_music.active                # 关门期间标题音乐继续播
     t = settle(rt, 0)
     assert rt.sm.state is State.SONG_SELECT
-    assert not rt.title_music.active            # 标题音乐已停
+    assert not rt.title_music.active            # 门完全关上后才停
     assert rt.sm.screen.index == 0              # 默认选中 RANDOM
     rt.close()
 

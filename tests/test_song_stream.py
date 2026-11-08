@@ -102,3 +102,31 @@ def test_reanchor_resumes_sounding_notes_without_gap():
     p.update(T(1600), _status(fpga))
     assert p.cursor == 3
 
+
+def test_preload_holds_back_tick0_until_flush_start():
+    """准备期不发「开局即响」的事件：由 flush_start 在 start_game 后补发。"""
+    fpga = FakeFpgaLink()
+    p = SongStreamPlayer(fpga)
+    p.start([_ev(0, 300, seq=0), _ev(500, 100, seq=1), _ev(800, 100, seq=2)],
+            total_tick=T(3000))
+    p.preload(_status(fpga))
+    assert fpga._audio_sent == []          # tick=0 事件挡在最前，整批延后
+    assert p.cursor == 0
+    p.flush_start(_status(fpga))
+    sent = fpga._audio_sent
+    assert len(sent) == 3                  # 开局补发 0/500/800 三事件
+    assert sent[0].target_time == 0 and sent[0].duration == T(300)
+    assert p.cursor == 3
+
+
+def test_preload_without_tick0_sends_lookahead():
+    """无 tick=0 事件（普通开局）：preload 正常预装 lookahead。"""
+    fpga = FakeFpgaLink()
+    p = SongStreamPlayer(fpga)
+    p.start([_ev(500, 100, seq=0), _ev(800, 100, seq=1)], total_tick=T(3000))
+    p.preload(_status(fpga))
+    assert [e.target_time for e in fpga._audio_sent] == [T(500), T(800)]
+    assert p.cursor == 2
+    p.flush_start(_status(fpga))           # 无补发
+    assert len(fpga._audio_sent) == 2
+

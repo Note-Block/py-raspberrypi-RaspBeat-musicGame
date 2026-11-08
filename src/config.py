@@ -205,8 +205,8 @@ class _Ui:
     JUDGMENT_POS = {1: (11, 3), 2: (43, 3), 3: (72, 3), 4: (103, 3)}
 
     # 休息倒计时（遮盖图像左下角为参考系；动画时整体随遮盖移动）
-    BREAK_DIGIT_TENS_POS = (58, 8)       # 十位（scoreNumFont）
-    BREAK_DIGIT_ONES_POS = (65, 8)       # 个位
+    BREAK_DIGIT_TENS_POS = (59, 8)       # 十位（scoreNumFont）
+    BREAK_DIGIT_ONES_POS = (66, 8)       # 个位
     BREAK_BAR_100_P1 = (1, 3)            # 条形 100%：满宽
     BREAK_BAR_100_P2 = (128, 5)
     BREAK_BAR_0_P1 = (64, 3)             # 条形 0%：中间消失

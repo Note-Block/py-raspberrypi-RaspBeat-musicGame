@@ -219,6 +219,8 @@ class Runtime:
                 if self.session.state == GameSession.PAUSE:
                     self.session.resume()
         elif to_state is State.SONG_SELECT:
+            # 标题音乐在门完全关上后停（on_transition 于关门瞬间调用）
+            self.title_music.stop()
             if "return_to" not in payload:
                 payload["return_to"] = self._return_song_id
             self.result_music.stop()
