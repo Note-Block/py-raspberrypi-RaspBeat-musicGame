@@ -78,3 +78,27 @@ def test_interrupt_rewinds_to_unstarted_events():
     # 恢复后重发（clear 后 horizon 归零，低水位触发）
     p.update(T(1600), _status(fpga))
     assert len(fpga._audio_sent) == 2
+
+
+def test_reanchor_resumes_sounding_notes_without_gap():
+    """暂停返回菜单：正在发声的音符以 tick 为锚点截断续响，无断口。"""
+    fpga = FakeFpgaLink()
+    p = SongStreamPlayer(fpga)
+    # 100ms 音符在 800ms 开始、持续 500ms（1500ms 时仍发声）；2000/3000 后续
+    p.start([_ev(800, 1000, seq=0), _ev(2000, 100, seq=1), _ev(3000, 100, seq=2)],
+            total_tick=T(5000))
+    p.update(0, _status(fpga))
+    p.interrupt(T(1500))          # 暂停：清队列（正在发声的音符被静音）
+    assert fpga._audio_sent == []
+
+    p.reanchor(T(1500))           # 接管：正在发声的音符立即重发（剩余 300ms）
+    assert len(fpga._audio_sent) == 1
+    e = fpga._audio_sent[0]
+    assert e.target_time == T(1500)
+    assert e.duration == T(300)
+    assert p.cursor == 1          # resume 已发出，游标指向下一个未来事件
+
+    # 续播：后续事件正常 feed（2000/3000 均在 1600+3000 的 lookahead 内）
+    p.update(T(1600), _status(fpga))
+    assert p.cursor == 3
+

@@ -112,6 +112,33 @@ class SongStreamPlayer:
                 hi = mid
         self.cursor = lo
 
+    def reanchor(self, tick: int) -> None:
+        """以 tick 为新锚点无缝续播（暂停返回菜单接管用）。
+
+        与 interrupt 不同：正在发声的音符（start < tick < end）以 tick 为起点
+        截断续响（立即重发），后续音符按原时间继续——音乐没有断口。
+        """
+        if not self.active:
+            return
+        self.fpga.clear_audio()
+        resume: List[AudioEvent] = []
+        future: List[AudioEvent] = []
+        for e in self.events:
+            if e.target_time + e.duration <= tick:
+                continue
+            if e.target_time < tick:
+                dur = e.duration - (tick - e.target_time)
+                resume.append(AudioEvent(
+                    target_time=tick, voice_id=e.voice_id, midi_note=e.midi_note,
+                    duration=dur, sequence=e.sequence))
+            else:
+                future.append(e)
+        self.events = sorted(resume + future, key=lambda e: (e.target_time, e.sequence))
+        self.cursor = len(resume)           # resume 事件已在下方发出
+        if resume and not self.mute:
+            self.fpga.send_audio_events(resume)
+        self._finished = False
+
     # ---- 主循环 ----
 
     def update(self, now_tick: int, status: FpgaStatus) -> None:

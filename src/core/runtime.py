@@ -228,9 +228,12 @@ class Runtime:
                 stream = self._outro_music        # 结算返回：尾奏未完 -> 接管
                 self._outro_music = None
             elif self.session is not None and self.session.state == GameSession.PAUSE:
-                # 暂停返回菜单：音乐继续 = 视为尾奏 / 预览第一遍
-                self.session.stop(keep_audio=True)
+                # 暂停返回菜单：音乐继续 = 视为尾奏 / 预览第一遍。
+                # 重锚点续播：正在发声的音符截断续响，无断口。
                 stream = self.session.music
+                self.session.stop(keep_audio=True)
+                pause_tick = self.fpga.poll()[1].game_tick
+                stream.reanchor(pause_tick)
                 self.fpga.resume_game()            # 解冻计时器，让音乐续播
             self._stop_session(keep_audio=stream is not None)
             self.current_result = None
