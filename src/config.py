@@ -60,7 +60,7 @@ class _Timing:
     LOADING_BAR_TWEEN_MS = 250         # 进度条显示值动画时长（CUBIC_OUT）
     PAUSE_HOLD_MS = 50
     MENU_EXIT_HOLD_MS = 200
-    EXIT_CONFIRM_ARM_DELAY_MS = 500
+    EXIT_CONFIRM_ARM_DELAY_MS = 1000  # 确认退出界面开门后按键无效时长（K1~K5）
     RESULT_RETURN_DELAY_MS = 3000    # 结算界面等待后按 K5 返回
     JUDGMENT_DISPLAY_MS = 200
 

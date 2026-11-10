@@ -282,6 +282,7 @@ def test_song_select_navigation_bounds(tmp_path, monkeypatch):
 
 
 def test_exit_confirm_flow(tmp_path, monkeypatch):
+    """确认退出：开门后 1s 内按键无效；K1~K4 返回游戏，K5 确认退出。"""
     rt, fpga = _rt(tmp_path, monkeypatch)
     rt.boot()
     t = goto_song_select(rt, fpga, 0)
@@ -292,12 +293,37 @@ def test_exit_confirm_flow(tmp_path, monkeypatch):
     rt.step(t)
     t = settle(rt, t)
     assert rt.sm.state is State.EXIT_CONFIRM
-    # 500ms 后 K1~K4 = 退出：只关门，然后 shutdown
-    rt.step(t)
+
+    # 开门后 1s 内 K1~K5 全部无效
+    fpga.inject_input(Key.K5, InputType.DOWN)
+    rt.step(t + 100)
+    assert rt.sm.state is State.EXIT_CONFIRM
+    fpga.inject_input(Key.K1, InputType.DOWN)
+    rt.step(t + 500)
+    assert rt.sm.state is State.EXIT_CONFIRM
+    assert not rt.wiping
+
+    # 过了 1s：K1~K4 返回游戏（关门 -> 开门 -> SONG_SELECT）
     t += CONFIG.TIMING.EXIT_CONFIRM_ARM_DELAY_MS + 50
     fpga.inject_input(Key.K1, InputType.DOWN)
     rt.step(t)
-    assert rt.wiping                            # 关门动画中
+    assert rt.wiping                            # 返回游戏的关门动画中
+    assert not rt.shutdown
+    t = settle(rt, t)
+    assert rt.sm.state is State.SONG_SELECT
+
+    # 再次进入 -> 过了 1s：K5 = 确认退出（只关门，然后 shutdown）
+    fpga.inject_input(Key.K5, InputType.DOWN)
+    rt.step(t)
+    t += CONFIG.TIMING.MENU_EXIT_HOLD_MS + 20
+    rt.step(t)
+    t = settle(rt, t)
+    assert rt.sm.state is State.EXIT_CONFIRM
+    rt.step(t)
+    t += CONFIG.TIMING.EXIT_CONFIRM_ARM_DELAY_MS + 50
+    fpga.inject_input(Key.K5, InputType.DOWN)
+    rt.step(t)
+    assert rt.wiping                            # 退出关门动画中
     assert not rt.shutdown                      # 门还没关上
     t = settle(rt, t, limit_ms=DOOR_MS + 500)
     assert rt.shutdown

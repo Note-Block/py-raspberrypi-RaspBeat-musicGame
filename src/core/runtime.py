@@ -170,6 +170,9 @@ class Runtime:
         elif self._wipe == "opening":
             if self.door.is_open:
                 self._wipe = None
+                # 确认退出开门瞬间：武装按键（此后 1s 内 K1~K5 无效）
+                if self.sm.state is State.EXIT_CONFIRM:
+                    self.sm.screen.arm(self._now_ms)
                 # 结束展示开门瞬间：若尾奏已播完（或没有尾奏），起结算 BGM；
                 # 否则等尾奏播完再起（step 中检查）。
                 if (self.sm.state is State.RESULT and not self._result_bgm_started
