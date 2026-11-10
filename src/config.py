@@ -157,8 +157,8 @@ class _Ui:
     LOADBAR_FILL_100_P2 = (127, 4)
 
     # 标题画面
-    TITLE_IMG_POS = (18, 27)
-    PRESS_ANY_KEY_POS = (22, 10)
+    TITLE_IMG_POS = (1, 1)
+    PRESS_ANY_KEY_POS = (1, 1)
 
     # 歌曲选择
     SELECT_COVER_POS = (3, 15)
@@ -239,8 +239,8 @@ class _Ui:
     RESULT_STATS_COL2_TOP_LEFT = (100, 16)
 
     # 确认退出
-    EXIT_TITLE_POS = (28, 30)
-    EXIT_PRESS_KEY_POS = (17, 4)
+    EXIT_TITLE_POS = (1, 1)
+    EXIT_PRESS_KEY_POS = (1, 1)
 
 
 class _Fonts:
