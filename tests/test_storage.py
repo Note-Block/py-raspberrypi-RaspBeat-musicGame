@@ -40,3 +40,17 @@ def test_screenshot_scale():
     fb.set_pixel(1, 1, 1)
     img = framebuffer_to_image(fb, scale=4)
     assert img.size == (512, 256)
+
+
+def test_screenshot_orientation_matches_screen():
+    """截图与屏幕同向（不再上下颠倒）：屏幕顶部点亮 -> 图片顶部行点亮。"""
+    fb = Framebuffer()
+    fb.set_pixel_fb(0, 0, 1)              # 屏幕最左上角（= 物理屏顶部）
+    img = framebuffer_to_image(fb, scale=4)
+    assert img.getpixel((0, 0)) == 1      # 图片第 0 行（顶部）
+    assert img.getpixel((0, 255)) == 0    # 底部不被点亮
+    fb2 = Framebuffer()
+    fb2.set_pixel(1, 1, 1)                # 逻辑左下角 -> fb 行 63
+    img2 = framebuffer_to_image(fb2, scale=4)
+    assert img2.getpixel((0, 0)) == 0
+    assert img2.getpixel((0, 255)) == 1   # 图片底部（屏幕底行）

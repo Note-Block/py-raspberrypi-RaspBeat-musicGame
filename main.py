@@ -45,9 +45,6 @@ from hardware.display_i2c import I2cDisplay  # noqa: E402
 from hardware.fpga_link import SpiFpgaLink  # noqa: E402
 from storage.grade_store import GradeStore  # noqa: E402
 
-FRAME_BUDGET_MS = 10.0     # 单帧预算：step 超过它视为丢帧（告警）
-DROP_WARN_COOLDOWN_MS = 1000
-
 PLAY_MODES = {
     "A": "全 PURE 自动演奏",
     "B": "模拟人（随机偏移）",
@@ -115,16 +112,9 @@ def main(argv=None) -> int:
 
     rt.boot()
     reported_errors = 0
-    last_drop_warn_ms = 0
     try:
         while not rt.shutdown:
-            now_ms = int(time.monotonic() * 1000)
-            frame_start = time.perf_counter()
-            rt.step(now_ms)
-            frame_cost_ms = (time.perf_counter() - frame_start) * 1000.0
-            if frame_cost_ms > FRAME_BUDGET_MS and now_ms - last_drop_warn_ms >= DROP_WARN_COOLDOWN_MS:
-                game_log.log_frame_drop(frame_cost_ms, int(FRAME_BUDGET_MS))
-                last_drop_warn_ms = now_ms
+            rt.step(int(time.monotonic() * 1000))
             time.sleep(0.005)
             if len(rt.load_errors) > reported_errors:
                 for err in rt.load_errors[reported_errors:]:

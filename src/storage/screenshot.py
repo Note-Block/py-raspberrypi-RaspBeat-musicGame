@@ -11,11 +11,14 @@ from render.framebuffer import Framebuffer, H, W
 
 
 def framebuffer_to_image(fb: Framebuffer, scale: int = 4) -> Image.Image:
-    """framebuffer -> 放大 scale 倍的 PIL 1-bit 图像（最近邻/硬边缘）。"""
+    """framebuffer -> 放大 scale 倍的 PIL 1-bit 图像（最近邻/硬边缘）。
+
+    行序与屏幕一致：fb 行 0 = 屏幕顶部 = 图片第 0 行（上下不做翻转）。
+    """
     img = Image.new("1", (W * scale, H * scale))
     px = img.load()
     for y in range(H):
-        fy = H - 1 - y  # 逻辑 y 底对齐；fb 的 byte 布局是 0-based 左上角，逐像素直接读
+        fy = y  # 屏幕从上到下逐行拷贝（镜像翻转：图片与屏幕同向）
         for x in range(W):
             v = fb.get_pixel_fb(x, fy)
             for dy in range(scale):

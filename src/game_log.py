@@ -1,13 +1,10 @@
-"""游戏事件日志：所有运行期日志文案集中在本文件，便于统一修改措辞。
+"""游戏事件日志：所有运行期日志文案与级别都集中在本文件，便于统一修改。
 
-- 每条日志一个模板常量（在「文案模板」区），函数只负责填参数。
-- 想改某条日志的措辞，直接改对应模板字符串即可。
-
-级别约定：
-- INFO    加载过程（启动加载 / 界面切换时的加载）
-- DEBUG   操作（按键、菜单、判定、预览模式、过场等）
-- WARNING 丢帧等性能提醒
-- ERROR   严重错误（硬件自检失败、加载崩溃、歌曲错误等）
+- 「文案模板」区：每条日志一个模板常量，改措辞直接改模板字符串。
+- 「每条日志的级别」区（LOG_LEVELS）：每条日志一个键，值可选
+  logging.INFO / logging.DEBUG / logging.WARNING / logging.ERROR，
+  想调某条日志的级别只改这里。
+- 函数区只负责填参数，不关心措辞与级别。
 
 覆盖：
 1. 加载过程（检查 / 歌曲 / 预览计划 / 界面切换加载）
@@ -27,26 +24,79 @@ from logging_utils import get_logger
 log = get_logger("game")
 
 
-def _info(template: str, **kwargs) -> None:
-    log.info(template.format(**kwargs))
+def _emit(key: str, template: str, **kwargs) -> None:
+    """按 LOG_LEVELS 里登记的级别输出。DEBUG 关闭时先短路（含高频判定日志）。"""
+    level = LOG_LEVELS.get(key, logging.DEBUG)
+    if level == logging.DEBUG and not log.isEnabledFor(logging.DEBUG):
+        return
+    log.log(level, template.format(**kwargs))
 
 
-def _debug(template: str, **kwargs) -> None:
-    log.debug(template.format(**kwargs))
+# ===================== 每条日志的级别（可随意改） =====================
+# logging.INFO=加载/常规信息，logging.DEBUG=操作细节，logging.ERROR=错误
 
-
-def _warning(template: str, **kwargs) -> None:
-    log.warning(template.format(**kwargs))
-
-
-def _error(template: str, **kwargs) -> None:
-    log.error(template.format(**kwargs))
-
-
-def _debug_hot(template: str, **kwargs) -> None:
-    """高频日志（如逐 key 判定）：先查级别再格式化，DEBUG 关闭时零开销。"""
-    if log.isEnabledFor(logging.DEBUG):
-        log.debug(template.format(**kwargs))
+LOG_LEVELS = {
+    # ---- 加载 ----
+    "load_begin": logging.INFO,
+    "load_stage": logging.INFO,
+    "hw_init": logging.INFO,
+    "hw_init_ok": logging.INFO,
+    "load_fpga_ok": logging.INFO,
+    "load_fpga_fail": logging.ERROR,
+    "load_grade_ok": logging.INFO,
+    "load_grade_fail": logging.ERROR,
+    "load_scan_done": logging.INFO,
+    "load_song_ok": logging.INFO,
+    "load_song_err": logging.ERROR,
+    "load_plan_ok": logging.INFO,
+    "load_plan_bad": logging.ERROR,
+    "load_done": logging.INFO,
+    "load_crash": logging.ERROR,
+    "level_prepare": logging.INFO,
+    "result_build": logging.INFO,
+    "result_shot": logging.INFO,
+    "result_shot_fail": logging.ERROR,
+    # ---- 过场 ----
+    "wipe_close": logging.DEBUG,
+    "wipe_open": logging.DEBUG,
+    # ---- 主界面 ----
+    "title_enter": logging.DEBUG,
+    "title_key": logging.DEBUG,
+    # ---- 菜单 ----
+    "menu_enter": logging.DEBUG,
+    "menu_select": logging.DEBUG,
+    "menu_confirm": logging.DEBUG,
+    "menu_random_pick": logging.DEBUG,
+    "menu_exit_hold": logging.DEBUG,
+    "preview_mode_point": logging.DEBUG,
+    "preview_mode_loop": logging.DEBUG,
+    "preview_mode_outro": logging.DEBUG,
+    "preview_outro_to_loop": logging.DEBUG,
+    # ---- 关卡 ----
+    "level_start": logging.DEBUG,
+    "intro_start": logging.DEBUG,
+    "intro_end": logging.DEBUG,
+    "break_start": logging.DEBUG,
+    "break_end": logging.DEBUG,
+    "judgment": logging.DEBUG,
+    "level_end_fail": logging.DEBUG,
+    "level_end_chart": logging.DEBUG,
+    "pause_enter": logging.DEBUG,
+    "pause_choice_continue": logging.DEBUG,
+    "pause_choice_replay": logging.DEBUG,
+    "pause_choice_menu": logging.DEBUG,
+    "outro_takeover": logging.DEBUG,
+    "result_return_menu": logging.DEBUG,
+    # ---- 结束展示 ----
+    "result_pass": logging.DEBUG,
+    "result_fail": logging.DEBUG,
+    "result_detail": logging.DEBUG,
+    # ---- 退出确认 ----
+    "exit_enter": logging.DEBUG,
+    "exit_armed": logging.DEBUG,
+    "exit_return": logging.DEBUG,
+    "exit_shutdown": logging.DEBUG,
+}
 
 
 # ===================== 文案模板（可随意改写） =====================
@@ -71,9 +121,8 @@ MSG_LOAD_LEVEL_PREPARE = "加载：关卡准备 {song_id}（谱面 {chart} 音�
 MSG_RESULT_BUILD = "加载：生成结算数据并写入成绩记录"
 MSG_RESULT_SHOT = "加载：结算截图已保存 {path}"
 MSG_RESULT_SHOT_FAIL = "结算截图保存失败：{error}"
-MSG_FRAME_DROP = "警告：丢帧 本帧耗时 {cost_ms}ms（预算 {budget_ms}ms）"
 
-# ---- 过场（DEBUG 操作日志） ----
+# ---- 过场 ----
 MSG_WIPE_CLOSE = "过场：关门（前往 {target}）"
 MSG_WIPE_OPEN = "过场：开门（进入 {target}）"
 
@@ -134,168 +183,159 @@ MSG_EXIT_RETURN = "退出确认：K1~K4 返回游戏"
 MSG_EXIT_SHUTDOWN = "退出确认：K5 确认退出，关门后结束程序"
 
 
-# ===================== 函数（不改文案，只填参数） =====================
+# ===================== 函数（不改文案与级别，只填参数） =====================
 
-# ---- 加载（INFO；失败 ERROR） ----
 def log_load_begin() -> None:
-    _info(MSG_LOAD_BEGIN)
+    _emit("load_begin", MSG_LOAD_BEGIN)
 
 
 def log_load_stage(name: str, pct: int) -> None:
-    _info(MSG_LOAD_STAGE, name=name, pct=pct)
+    _emit("load_stage", MSG_LOAD_STAGE, name=name, pct=pct)
 
 
 def log_hw_init(name: str) -> None:
-    _info(MSG_HW_INIT, name=name)
+    _emit("hw_init", MSG_HW_INIT, name=name)
 
 
 def log_hw_init_ok(name: str) -> None:
-    _info(MSG_HW_INIT_OK, name=name)
+    _emit("hw_init_ok", MSG_HW_INIT_OK, name=name)
 
 
 def log_load_fpga(ok: bool) -> None:
     if ok:
-        _info(MSG_LOAD_FPGA_OK)
+        _emit("load_fpga_ok", MSG_LOAD_FPGA_OK)
     else:
-        _error(MSG_LOAD_FPGA_FAIL)
+        _emit("load_fpga_fail", MSG_LOAD_FPGA_FAIL)
 
 
 def log_load_grade(ok: bool, error: str = "") -> None:
     if ok:
-        _info(MSG_LOAD_GRADE_OK)
+        _emit("load_grade_ok", MSG_LOAD_GRADE_OK)
     else:
-        _error(MSG_LOAD_GRADE_FAIL, error=error)
+        _emit("load_grade_fail", MSG_LOAD_GRADE_FAIL, error=error)
 
 
 def log_load_scan_done(n: int) -> None:
-    _info(MSG_LOAD_SCAN_DONE, n=n)
+    _emit("load_scan_done", MSG_LOAD_SCAN_DONE, n=n)
 
 
 def log_load_song(song_id: str, music: int, chart: int, breaks: int, seconds: float) -> None:
-    _info(MSG_LOAD_SONG_OK, song_id=song_id, music=music, chart=chart,
-          breaks=breaks, seconds=seconds)
+    _emit("load_song_ok", MSG_LOAD_SONG_OK, song_id=song_id, music=music,
+          chart=chart, breaks=breaks, seconds=seconds)
 
 
 def log_load_song_error(song_id: str, error: str) -> None:
-    _error(MSG_LOAD_SONG_ERR, song_id=song_id, error=error)
+    _emit("load_song_err", MSG_LOAD_SONG_ERR, song_id=song_id, error=error)
 
 
 def log_load_plan(song_id: str, ok: bool) -> None:
     if ok:
-        _info(MSG_LOAD_PLAN_OK, song_id=song_id)
+        _emit("load_plan_ok", MSG_LOAD_PLAN_OK, song_id=song_id)
     else:
-        _error(MSG_LOAD_PLAN_BAD, song_id=song_id)
+        _emit("load_plan_bad", MSG_LOAD_PLAN_BAD, song_id=song_id)
 
 
 def log_load_done(n: int) -> None:
-    _info(MSG_LOAD_DONE, n=n)
+    _emit("load_done", MSG_LOAD_DONE, n=n)
 
 
 def log_load_crash(error: str) -> None:
-    _error(MSG_LOAD_CRASH, error=error)
+    _emit("load_crash", MSG_LOAD_CRASH, error=error)
 
 
 def log_level_prepare(song_id: str, chart: int, units: int, events: int,
                       breaks: int) -> None:
-    _info(MSG_LOAD_LEVEL_PREPARE, song_id=song_id, chart=chart, units=units,
-          events=events, breaks=breaks)
+    _emit("level_prepare", MSG_LOAD_LEVEL_PREPARE, song_id=song_id, chart=chart,
+          units=units, events=events, breaks=breaks)
 
 
 def log_result_build() -> None:
-    _info(MSG_RESULT_BUILD)
+    _emit("result_build", MSG_RESULT_BUILD)
 
 
 def log_result_shot(path) -> None:
-    _info(MSG_RESULT_SHOT, path=path)
+    _emit("result_shot", MSG_RESULT_SHOT, path=path)
 
 
 def log_result_shot_fail(error: str) -> None:
-    _error(MSG_RESULT_SHOT_FAIL, error=error)
+    _emit("result_shot_fail", MSG_RESULT_SHOT_FAIL, error=error)
 
 
-def log_frame_drop(cost_ms: float, budget_ms: int) -> None:
-    _warning(MSG_FRAME_DROP, cost_ms=f"{cost_ms:.1f}", budget_ms=budget_ms)
-
-
-# ---- 过场（DEBUG 操作日志） ----
 def log_wipe_close(target: str) -> None:
-    _debug(MSG_WIPE_CLOSE, target=target)
+    _emit("wipe_close", MSG_WIPE_CLOSE, target=target)
 
 
 def log_wipe_open(target: str) -> None:
-    _debug(MSG_WIPE_OPEN, target=target)
+    _emit("wipe_open", MSG_WIPE_OPEN, target=target)
 
 
-# ---- 主界面 ----
 def log_title_enter() -> None:
-    _debug(MSG_TITLE_ENTER)
+    _emit("title_enter", MSG_TITLE_ENTER)
 
 
 def log_title_key() -> None:
-    _debug(MSG_TITLE_KEY)
+    _emit("title_key", MSG_TITLE_KEY)
 
 
-# ---- 菜单 ----
 def log_menu_enter(n: int) -> None:
-    _debug(MSG_MENU_ENTER, n=n)
+    _emit("menu_enter", MSG_MENU_ENTER, n=n)
 
 
 def log_menu_select(index: int, total: int, song_id: str) -> None:
-    _debug(MSG_MENU_SELECT, index=index, total=total, song_id=song_id)
+    _emit("menu_select", MSG_MENU_SELECT, index=index, total=total, song_id=song_id)
 
 
 def log_menu_confirm(song_id: str) -> None:
-    _debug(MSG_MENU_CONFIRM, song_id=song_id)
+    _emit("menu_confirm", MSG_MENU_CONFIRM, song_id=song_id)
 
 
 def log_menu_random_pick(song_id: str) -> None:
-    _debug(MSG_MENU_RANDOM_PICK, song_id=song_id)
+    _emit("menu_random_pick", MSG_MENU_RANDOM_PICK, song_id=song_id)
 
 
 def log_menu_exit_hold() -> None:
-    _debug(MSG_MENU_EXIT_HOLD)
+    _emit("menu_exit_hold", MSG_MENU_EXIT_HOLD)
 
 
 def log_preview_mode_point(song_id: str, seconds: float) -> None:
-    _debug(MSG_PREVIEW_MODE_POINT, song_id=song_id, seconds=seconds)
+    _emit("preview_mode_point", MSG_PREVIEW_MODE_POINT, song_id=song_id, seconds=seconds)
 
 
 def log_preview_mode_loop(song_id: str) -> None:
-    _debug(MSG_PREVIEW_MODE_LOOP, song_id=song_id)
+    _emit("preview_mode_loop", MSG_PREVIEW_MODE_LOOP, song_id=song_id)
 
 
 def log_preview_mode_outro(song_id: str) -> None:
-    _debug(MSG_PREVIEW_MODE_OUTRO, song_id=song_id)
+    _emit("preview_mode_outro", MSG_PREVIEW_MODE_OUTRO, song_id=song_id)
 
 
 def log_preview_outro_to_loop() -> None:
-    _debug(MSG_PREVIEW_OUTRO_TO_LOOP)
+    _emit("preview_outro_to_loop", MSG_PREVIEW_OUTRO_TO_LOOP)
 
 
-# ---- 关卡 ----
 def log_level_start(song_id: str, replay: bool, has_intro: bool,
                     intro_seconds: float, skip_ms: int) -> None:
     intro = (MSG_LEVEL_INTRO_YES if has_intro else MSG_LEVEL_INTRO_NO).format(
         seconds=int(round(intro_seconds)))
-    _debug(MSG_LEVEL_START, song_id=song_id,
-           entry=MSG_LEVEL_ENTRY_REPLAY if replay else MSG_LEVEL_ENTRY_MENU,
-           intro=intro, skip=skip_ms)
+    _emit("level_start", MSG_LEVEL_START, song_id=song_id,
+          entry=MSG_LEVEL_ENTRY_REPLAY if replay else MSG_LEVEL_ENTRY_MENU,
+          intro=intro, skip=skip_ms)
 
 
 def log_intro_start(seconds: int) -> None:
-    _debug(MSG_INTRO_START, seconds=seconds)
+    _emit("intro_start", MSG_INTRO_START, seconds=seconds)
 
 
 def log_intro_end() -> None:
-    _debug(MSG_INTRO_END)
+    _emit("intro_end", MSG_INTRO_END)
 
 
 def log_break_start(seconds: int) -> None:
-    _debug(MSG_BREAK_START, seconds=seconds)
+    _emit("break_start", MSG_BREAK_START, seconds=seconds)
 
 
 def log_break_end() -> None:
-    _debug(MSG_BREAK_END)
+    _emit("break_end", MSG_BREAK_END)
 
 
 def log_judgment(kind: str, lane: int, result: str, delta: Optional[int],
@@ -308,66 +348,65 @@ def log_judgment(kind: str, lane: int, result: str, delta: Optional[int],
         template = MSG_JUDGE_HEAD
     delta_s = f"{delta:+d}" if delta is not None else "--"
     cause_s = CAUSE_LABELS.get(cause, cause)
-    _debug_hot(template, lane=lane, result=result, delta=delta_s, cause=cause_s)
+    _emit("judgment", template, lane=lane, result=result, delta=delta_s, cause=cause_s)
 
 
 def log_level_end_fail() -> None:
-    _debug(MSG_LEVEL_END_FAIL)
+    _emit("level_end_fail", MSG_LEVEL_END_FAIL)
 
 
 def log_level_end_chart(outro_seconds: int) -> None:
-    _debug(MSG_LEVEL_END_CHART, seconds=outro_seconds)
+    _emit("level_end_chart", MSG_LEVEL_END_CHART, seconds=outro_seconds)
 
 
 def log_pause_enter() -> None:
-    _debug(MSG_PAUSE_ENTER)
+    _emit("pause_enter", MSG_PAUSE_ENTER)
 
 
 def log_pause_choice_continue() -> None:
-    _debug(MSG_PAUSE_CHOICE_CONTINUE)
+    _emit("pause_choice_continue", MSG_PAUSE_CHOICE_CONTINUE)
 
 
 def log_pause_choice_replay() -> None:
-    _debug(MSG_PAUSE_CHOICE_REPLAY)
+    _emit("pause_choice_replay", MSG_PAUSE_CHOICE_REPLAY)
 
 
 def log_pause_choice_menu() -> None:
-    _debug(MSG_PAUSE_CHOICE_MENU)
+    _emit("pause_choice_menu", MSG_PAUSE_CHOICE_MENU)
 
 
 def log_outro_takeover(seconds: int) -> None:
-    _debug(MSG_OUTRO_TAKEOVER, seconds=seconds)
+    _emit("outro_takeover", MSG_OUTRO_TAKEOVER, seconds=seconds)
 
 
 def log_result_return_menu() -> None:
-    _debug(MSG_RESULT_RETURN_MENU)
+    _emit("result_return_menu", MSG_RESULT_RETURN_MENU)
 
 
-# ---- 结束展示 ----
 def log_result(result) -> None:
     if result.status.value == "L":
-        _debug(MSG_RESULT_FAIL, song_id=result.song_id, score=result.score,
-               status=result.status.value, grade=result.grade.value)
+        _emit("result_fail", MSG_RESULT_FAIL, song_id=result.song_id,
+              score=result.score, status=result.status.value, grade=result.grade.value)
     else:
-        _debug(MSG_RESULT_PASS, song_id=result.song_id, score=result.score,
-               status=result.status.value, grade=result.grade.value)
+        _emit("result_pass", MSG_RESULT_PASS, song_id=result.song_id,
+              score=result.score, status=result.status.value, grade=result.grade.value)
     health = result.health_history[-1][1] if result.health_history else 0
-    _debug(MSG_RESULT_DETAIL, pure=result.pure, far=result.far, lost=result.lost,
-           combo=result.max_combo, accuracy=f"{result.accuracy:.1f}", health=health)
+    _emit("result_detail", MSG_RESULT_DETAIL, pure=result.pure, far=result.far,
+          lost=result.lost, combo=result.max_combo,
+          accuracy=f"{result.accuracy:.1f}", health=health)
 
 
-# ---- 退出确认 ----
 def log_exit_enter() -> None:
-    _debug(MSG_EXIT_ENTER)
+    _emit("exit_enter", MSG_EXIT_ENTER)
 
 
 def log_exit_armed() -> None:
-    _debug(MSG_EXIT_ARMED)
+    _emit("exit_armed", MSG_EXIT_ARMED)
 
 
 def log_exit_return() -> None:
-    _debug(MSG_EXIT_RETURN)
+    _emit("exit_return", MSG_EXIT_RETURN)
 
 
 def log_exit_shutdown() -> None:
-    _debug(MSG_EXIT_SHUTDOWN)
+    _emit("exit_shutdown", MSG_EXIT_SHUTDOWN)
