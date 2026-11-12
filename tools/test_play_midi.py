@@ -1,38 +1,51 @@
-"""播放 MIDI 测试：加载歌曲 -> 分配 Voice -> 发送到 FPGA 播放。
+"""播放完整 MIDI 试听：所有轨道都作为音乐播放（保留 +12 音高补偿）。
 
-用法：python3 tools/test_play_midi.py [song_id]
-默认 song_id=testSong。
+用法：python3 tools/test_play_midi.py <midi 文件路径 | song_id>
+- 参数是存在的 .mid 文件 -> 直接播放该文件（全部轨道，不检测谱面/休息轨）。
+- 参数是 song_id -> 播放 song/<song_id>/<song_id>.mid（同样全轨播放）。
 """
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from config import tick_to_ms
-from content.song_loader import load_song
+from config import CONFIG
+from content.midi_parser import parse_midi_full
 from audio.voice_allocator import allocate_voices
 from audio.audio_scheduler import AudioScheduler
 from hardware.fpga_link import SpiFpgaLink
 
 
+def resolve_midi(arg: str) -> Path:
+    path = Path(arg)
+    if path.is_file():
+        return path
+    song_midi = CONFIG.PATHS.SONG_DIR / arg / f"{arg}.mid"
+    if song_midi.is_file():
+        return song_midi
+    raise FileNotFoundError(
+        f"找不到 MIDI 文件：{arg}（不是文件，也不是 song/<id>/<id>.mid）")
+
+
 def main():
-    song_id = sys.argv[1] if len(sys.argv) > 1 else "testSong"
-    print(f"加载歌曲 {song_id} ...")
-    result = load_song(song_id)
-    if not result.is_valid:
-        print("加载失败:", [str(e) for e in result.errors])
+    if len(sys.argv) < 2:
+        print("用法: python3 tools/test_play_midi.py <midi 文件路径 | song_id>")
         return
-    package = result.package
-    print(f"  标题: {package.meta.title}  音符数: {len(package.music_notes)}")
-    total_ms = package.tempo_map.total_ms
-    print(f"  总时长: {total_ms/1000:.1f}s")
+    try:
+        midi_path = resolve_midi(sys.argv[1])
+    except FileNotFoundError as exc:
+        print("ERROR:", exc)
+        return
+    print(f"解析完整 MIDI: {midi_path}")
+    tempo_map, notes = parse_midi_full(midi_path)
+    print(f"  全轨道音符数: {len(notes)}  总时长: {tempo_map.total_ms/1000:.1f}s")
 
-    events = allocate_voices(list(package.music_notes))
+    if not notes:
+        print("无音符，跳过播放")
+        return
+
+    events = allocate_voices(notes)
     print(f"  分配后音频事件数: {len(events)}")
-
-    if not events:
-        print("无音乐音符，跳过播放")
-        return
 
     link = SpiFpgaLink()
     if not link.ping():
@@ -47,11 +60,10 @@ def main():
     print(f"game_tick 基准 = {status.game_tick}")
 
     sched = AudioScheduler(link, events)
-    # 先一次性发送前 3000ms 内的事件，后续滚动补充
-    print("开始播放（约", f"{total_ms/1000:.1f}s）...")
+    print(f"开始播放（约 {tempo_map.total_ms/1000:.1f}s）...")
     t0 = time.time()
     last_horizon = 0
-    while time.time() - t0 < total_ms / 1000 + 2:
+    while time.time() - t0 < tempo_map.total_ms / 1000 + 2:
         _, status = link.poll()
         cur = status.game_tick
         sched.update(cur, status)

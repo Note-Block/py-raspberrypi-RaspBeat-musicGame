@@ -5,6 +5,8 @@
 - FL channel 1~5 = 音乐轨道（音符统一上移 OCTAVE_SHIFT 补偿）。
 - FL channel 10 = 单键谱面；11 = 长键谱面。
 - 其他 track 忽略。
+
+parse_midi_full()：完整试听用，所有轨道都视为音乐（无轨道分类检测）。
 """
 from __future__ import annotations
 
@@ -145,3 +147,31 @@ def parse_midi(path: Path) -> MidiParseResult:
             ))
         # 其他 fl_channel（含 -1）一律忽略
     return result
+
+
+def parse_midi_full(path: Path) -> Tuple[TempoMap, List[MusicNote]]:
+    """解析完整 MIDI：所有轨道的音符都视为音乐（不分 FL channel，不做谱面/休息
+    检测），音高保留 OCTAVE_SHIFT（+12）补偿。供整曲试听（test_play_midi）用。
+    """
+    midi = mido.MidiFile(str(path))
+    tempo_events = _iter_tempo_events(midi)
+    raw_notes, total_ticks = _iter_raw_notes(midi)
+    tempo_map = TempoMap(
+        ticks_per_beat=midi.ticks_per_beat,
+        tempo_events=tempo_events or [(0, CONFIG.MIDI.DEFAULT_TEMPO_US)],
+        total_ticks=total_ticks,
+    )
+    shift = CONFIG.MIDI.OCTAVE_SHIFT
+    notes: List[MusicNote] = []
+    for rn in raw_notes:
+        notes.append(MusicNote(
+            start_time=ms_to_tick(tempo_map.tick_to_ms(rn.start_tick)),
+            end_time=ms_to_tick(tempo_map.tick_to_ms(rn.end_tick)),
+            midi_note=min(rn.pitch + shift, 127),
+            track_index=rn.track_index,
+            channel=rn.channel,
+            source_index=rn.source_index,
+            start_tick=rn.start_tick,
+            end_tick=rn.end_tick,
+        ))
+    return tempo_map, notes

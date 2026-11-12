@@ -54,9 +54,42 @@ def test_parse_fl_channel():
     assert parse_fl_channel("Lead") == -1
 
 
-def test_track_based_separation():
-    # midtracktest.mid: track1-5 音乐, track10 单键(音高9非法), track11 长键(音高10), 其余忽略
-    r = parse_midi(Path(__file__).resolve().parent.parent / "midtracktest.mid")
+def _write_track_test_midi(path: Path) -> None:
+    """构造测试 MIDI：track1-5 音乐、track10 单键(音高9)、track11 长键(音高10)、
+    track12 其他（应被忽略）。"""
+    import mido
+    mid = mido.MidiFile(ticks_per_beat=96)
+    for ch in range(1, 6):
+        track = mido.MidiTrack()
+        track.append(mido.MetaMessage("track_name", name=f"3x Osc {ch}", time=0))
+        track.append(mido.Message("note_on", note=ch - 1, velocity=64, time=0))
+        track.append(mido.Message("note_off", note=ch - 1, velocity=0, time=96))
+        mid.tracks.append(track)
+    track10 = mido.MidiTrack()
+    track10.append(mido.MetaMessage("track_name", name="FL Keys 10", time=0))
+    track10.append(mido.Message("note_on", note=9, velocity=64, time=0))
+    track10.append(mido.Message("note_off", note=9, velocity=0, time=96))
+    mid.tracks.append(track10)
+    track11 = mido.MidiTrack()
+    track11.append(mido.MetaMessage("track_name", name="FL Keys 11", time=0))
+    track11.append(mido.Message("note_on", note=10, velocity=64, time=0))
+    track11.append(mido.Message("note_off", note=10, velocity=0, time=96))
+    mid.tracks.append(track11)
+    other = mido.MidiTrack()
+    other.append(mido.MetaMessage("track_name", name="Other 12", time=0))
+    other.append(mido.Message("note_on", note=60, velocity=64, time=0))
+    other.append(mido.Message("note_off", note=60, velocity=0, time=96))
+    mid.tracks.append(other)
+    mid.save(path)
+
+
+def test_track_based_separation(tmp_path):
+    # 现场构造测试 MIDI（原 midtracktest.mid 已清理）：
+    # track1-5 音乐、track10 单键(音高9非法)、track11 长键(音高10)、其余忽略
+    midi_path = tmp_path / "track_test.mid"
+    _write_track_test_midi(midi_path)
+
+    r = parse_midi(midi_path)
     assert len(r.music_notes) == 5
     # 音乐轨道 +12 补偿
     assert sorted(mn.midi_note for mn in r.music_notes) == [12, 13, 14, 15, 16]
@@ -67,6 +100,18 @@ def test_track_based_separation():
     assert len(r.chart_pitch_errors) == 1
     assert r.chart_pitch_errors[0].fl_channel == 10
     assert r.chart_pitch_errors[0].pitch == 9
+
+
+def test_parse_midi_full_plays_all_tracks(tmp_path):
+    """完整试听：所有轨道都作为音乐（含谱面/其他轨），音高保留 +12。"""
+    from content.midi_parser import parse_midi_full
+    midi_path = tmp_path / "track_test.mid"
+    _write_track_test_midi(midi_path)
+    tempo_map, notes = parse_midi_full(midi_path)
+    # 5 音乐 + 1 track10 + 1 track11 + 1 track12 = 8
+    assert len(notes) == 8
+    assert sorted(n.midi_note for n in notes) == [12, 13, 14, 15, 16, 21, 22, 72]
+    assert tempo_map.total_ms > 0
 
 
 def test_load_testsong_valid():
