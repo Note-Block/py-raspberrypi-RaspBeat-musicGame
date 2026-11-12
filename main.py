@@ -47,11 +47,11 @@ from storage.grade_store import GradeStore  # noqa: E402
 
 PLAY_MODES = {
     "A": "AutoPlay",
-    "B": "Sumulated Player",
+    "B": "Simulated Player",
     "C": "No Dead",
     "NONE": "Normal",
 }
-JITTER_MS = {"A": 0, "B": 80, "C": 0, "NONE": 0}
+JITTER_MS = {"A": 0, "B": 120, "C": 0, "NONE": 0}
 
 
 def parse_args(argv):
@@ -81,11 +81,14 @@ def main(argv=None) -> int:
     if play_mode not in PLAY_MODES:
         log.error("Unknown -play mode %s. A/B/C/NONE", play_mode)
         return 2
-
-    mode = PLAY_MODES[play_mode] + ("Level silence" if silence else "")
+    
+    if play_mode == "B":
+        PLAY_MODES[play_mode] = f"Simulated Player [+-{JITTER_MS[play_mode]}ms]"
+    
+    mode = PLAY_MODES[play_mode] + (" -Level silence" if silence else "")
     log.info("Start RaspBeat: %s%s%s", mode,
-             "Title and Menu silence" if menu_silence else "",
-             "Score silence" if score_silence else "")
+             " -Title and Menu silence" if menu_silence else "",
+             " -Score silence" if score_silence else "")
 
     try:
         game_log.log_hw_init("FPGA")

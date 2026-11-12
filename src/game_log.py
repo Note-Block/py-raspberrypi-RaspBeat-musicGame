@@ -157,14 +157,15 @@ MSG_INTRO_START = "Level: Intro {seconds}s"
 MSG_INTRO_END = "Level: Intro finished"
 MSG_BREAK_START = "Level: Halftime break {seconds}s"
 MSG_BREAK_END = "Level: Halftime break finished"
-MSG_JUDGE_HEAD = "Level: Judging: Short K{lane} {result} {delta}ms {cause}"
-MSG_JUDGE_HEAD_LONG = "Level: Judging: LongH K{lane} {result} {delta}ms {cause}"
-MSG_JUDGE_TAIL = "Level: Judging: LongT K{lane} {result} {delta}ms {cause}"
+MSG_JUDGE_HEAD = "Level: Judging: Short[ | ] K{lane} {result} {cause} {delta}ms"
+MSG_JUDGE_HEAD_LONG = "Level: Judging: LongH[|__] K{lane} {result} {cause} {delta}ms"
+MSG_JUDGE_TAIL = "Level: Judging: LongT[__|] K{lane} {result} {cause} {delta}ms"
 CAUSE_LABELS = {
+    # 定宽 5 字符（尾部空格补齐），保证判定输出各列对齐；延迟在最后，不参与对齐
     "early": "Early",
-    "late": "Late",
-    "ok": "OK",
-    "miss": "Miss",
+    "late": "Late ",
+    "ok": "OK   ",
+    "miss": "Miss ",
 }
 
 MSG_LEVEL_END_FAIL = "Level: Level failed"
@@ -345,6 +346,22 @@ def log_break_end() -> None:
 
 def log_judgment(kind: str, lane: int, result: str, delta: Optional[int],
                  cause: str) -> None:
+    # 为lane绘制图形
+    if lane == 1:
+        lane = "1[_---]"
+    elif lane == 2:
+        lane = "2[-_--]"
+    elif lane == 3:
+        lane = "3[--_-]"
+    elif lane == 4:
+        lane = "4[---_]"
+    else:
+        lane = f"{lane}[????]"
+
+    # 重命名result
+    if result == "FAR":
+        result = "FAR "
+
     if kind == "head_long":
         template = MSG_JUDGE_HEAD_LONG
     elif kind == "tail":
@@ -352,6 +369,7 @@ def log_judgment(kind: str, lane: int, result: str, delta: Optional[int],
     else:
         template = MSG_JUDGE_HEAD
     delta_s = f"{delta:+d}" if delta is not None else "--"
+    # cause 是键（early/late/ok/miss），由 CAUSE_LABELS 映射为显示名
     cause_s = CAUSE_LABELS.get(cause, cause)
     _emit("judgment", template, lane=lane, result=result, delta=delta_s, cause=cause_s)
 
