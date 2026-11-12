@@ -44,6 +44,11 @@ LEVEL_NAMES = {
     logging.CRITICAL: "FATAL",
 }
 
+# 第三方库太吵：这些 logger 的最低级别（避免 DEBUG 时被 PIL 等刷屏）
+QUIET_LOGGERS = {
+    "PIL": logging.INFO,
+}
+
 # ===================== 实现（一般无需修改） =====================
 
 FATAL = logging.CRITICAL   # 便捷别名：log.log(FATAL, ...)
@@ -116,6 +121,8 @@ def setup_logging(level: int = logging.INFO) -> logging.Logger:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(ColorFormatter())
     root.addHandler(handler)
+    for name, min_level in QUIET_LOGGERS.items():
+        logging.getLogger(name).setLevel(min_level)
     return root
 
 

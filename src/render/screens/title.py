@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Optional
 
 from config import CONFIG
+import game_log
 from core.events import StateChange
 from content.models import InputType, State
 from render.framebuffer import Framebuffer
@@ -19,12 +20,14 @@ class TitleScreen(ScreenBase):
 
     def enter(self, *args, **kwargs) -> None:
         self._entered_ms = None
+        game_log.log_title_enter()
         if self.app is not None:
             self.app.start_title_music()
 
     def handle_event(self, event) -> Optional[StateChange]:
         if event.type is InputType.DOWN:
             # 标题音乐不停：继续播到门完全关上（on_transition SONG_SELECT 时停）
+            game_log.log_title_key()
             return StateChange(to_state=State.SONG_SELECT)
         return None
 

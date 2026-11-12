@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from config import CONFIG, ms_to_tick
+from config import CONFIG, ms_to_tick, tick_to_ms
+import game_log
 from content.models import AudioEvent, SongPackage
 from audio.loop_music import load_midi_events
 from audio.song_stream import SongStreamPlayer
@@ -114,6 +115,7 @@ class PreviewMusicPlayer:
         self._phase = 0
         if self.mute and not stream.mute:
             stream.mute = True
+        game_log.log_preview_mode_outro(song_id)
 
     def stop(self) -> None:
         """立即停止（含取消待切换）。"""
@@ -148,6 +150,7 @@ class PreviewMusicPlayer:
             if self._stream.finished:
                 sid = self.song_id
                 self._stream = None
+                game_log.log_preview_outro_to_loop()
                 self._switch_to(sid, from_head=(sid != "RANDOM"))
             return
         if status.audio_horizon < now_tick + self.low_tick:
@@ -183,6 +186,11 @@ class PreviewMusicPlayer:
         self._phase = start_phase
         self.fpga.start_game()     # game_tick 从 0 起 = 预览相对时间 0
         self.active = True
+        if plan.preview_start_tick > 0 and not from_head:
+            game_log.log_preview_mode_point(
+                song_id, round(tick_to_ms(plan.preview_start_tick) / 1000.0, 1))
+        else:
+            game_log.log_preview_mode_loop(song_id)
 
     def _ensure_events(self, upto: int) -> None:
         """按阶段把事件摊平：阶段 0 = 预览点到曲终，阶段 k>=1 = 整曲。"""

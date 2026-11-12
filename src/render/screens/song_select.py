@@ -5,6 +5,7 @@ import random
 from typing import List, Optional
 
 from config import CONFIG
+import game_log
 from core.events import StateChange
 from content.models import InputType, Key, State
 from render.framebuffer import Framebuffer
@@ -62,6 +63,7 @@ class SongSelectScreen(ScreenBase):
         self._sel_index = None
         self._sel_tween = {}
         self._held = set()
+        game_log.log_menu_enter(len(self.entries))
         self._start_preview()
 
     def exit(self) -> None:
@@ -88,6 +90,7 @@ class SongSelectScreen(ScreenBase):
             return False
         self.index = new
         self._start_preview()
+        game_log.log_menu_select(new + 1, len(self.entries), self.entries[new])
         return True
 
     def handle_event(self, event) -> Optional[StateChange]:
@@ -110,6 +113,9 @@ class SongSelectScreen(ScreenBase):
                     song_id = pkg.song_id if pkg else None
                 if song_id is None:
                     return None
+                if entry == "RANDOM":
+                    game_log.log_menu_random_pick(song_id)
+                game_log.log_menu_confirm(song_id)
                 # return_to 记录「菜单里选中的是哪一项」，用于从关卡返回时恢复选中
                 return StateChange(to_state=State.GAME_PREPARE,
                                    payload={"song_id": song_id, "return_to": entry})
@@ -157,6 +163,7 @@ class SongSelectScreen(ScreenBase):
 
         if self._k5_down_ms is not None and now_ms - self._k5_down_ms >= CONFIG.TIMING.MENU_EXIT_HOLD_MS:
             self._k5_down_ms = None
+            game_log.log_menu_exit_hold()
             return StateChange(to_state=State.EXIT_CONFIRM)
         return None
 

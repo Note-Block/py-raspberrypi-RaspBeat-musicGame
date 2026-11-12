@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Optional
 
 from config import CONFIG
+import game_log
 from core.events import StateChange
 from content.models import InputType, Key, State
 from render.framebuffer import Framebuffer
@@ -23,12 +24,14 @@ class ExitConfirmScreen(ScreenBase):
 
     def enter(self, *args, **kwargs) -> None:
         self._armed_ms = None
+        game_log.log_exit_enter()
         if self.app is not None:
             self.app.stop_all_music()
 
     def arm(self, now_ms: int) -> None:
         """开门瞬间由 Runtime 调用：从此刻起 ARM_DELAY 内按键无效。"""
         self._armed_ms = now_ms
+        game_log.log_exit_armed()
 
     def handle_event(self, event) -> Optional[StateChange]:
         if self._armed_ms is None:
@@ -40,7 +43,9 @@ class ExitConfirmScreen(ScreenBase):
         if event.type is not InputType.DOWN:
             return None
         if event.key is Key.K5:
+            game_log.log_exit_shutdown()
             return StateChange(to_state=State.SHUTDOWN)
+        game_log.log_exit_return()
         return StateChange(to_state=State.SONG_SELECT)
 
     def update(self, now_ms: int) -> None:

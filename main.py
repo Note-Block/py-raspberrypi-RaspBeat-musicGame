@@ -20,10 +20,12 @@
     退出确认：K5 返回菜单，K1~K4 退出程序
     关卡内：K5 按住暂停
 
-日志：终端输出 INFO 及以上级别，格式与颜色见 src/logging_utils.py。
+日志：终端输出 DEBUG 及以上级别（加载/菜单/判定等全过程，见 src/game_log.py，
+格式与颜色见 src/logging_utils.py）。
 """
 from __future__ import annotations
 
+import logging
 import sys
 import time
 from pathlib import Path
@@ -33,7 +35,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from logging_utils import get_logger, setup_logging  # noqa: E402
 
-setup_logging()
+setup_logging(logging.DEBUG)   # 运行日志全量输出（debug 起）
 log = get_logger("main")
 
 from core.runtime import Runtime  # noqa: E402

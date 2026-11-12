@@ -15,6 +15,7 @@ from content.models import (
 )
 from audio.song_stream import SongStreamPlayer
 from audio.voice_allocator import allocate_voices
+import game_log
 from core.game_clock import GameClock
 from hardware.fpga_link import FpgaLink
 from render.render_snapshot import BreakOverlayState
@@ -128,6 +129,10 @@ class GameSession:
         self._waiting_release: Set[int] = set()  # 暂停前按住的键，恢复后必须先释放
         self.pause_requested = False
         self.pause_request_tick = 0
+        # 日志一次性标记（前奏 / 中场休息的进入与离开只报一次）
+        self._logged_intro = False
+        self._logged_intro_done = False
+        self._logged_break_idx = -1
 
     # ---- 生命周期 ----
 
@@ -160,6 +165,7 @@ class GameSession:
 
     def pause(self, pause_tick: int) -> None:
         """进入暂停：停声（清队列+停 Voice），HOLDING 长键按暂停时刻判定 Tail。"""
+        game_log.log_pause_enter()
         self.fpga.pause_game()
         self.clock.pause()
         self.state = self.PAUSE
@@ -173,7 +179,8 @@ class GameSession:
         for lane in range(1, 5):
             tail = self.matcher.active_tail(lane)
             if tail is not None and tail.judgment_state is None:
-                self._apply_tail_result(tail, judge_mod.judge_tail(pause_tick, tail.target_time))
+                self._apply_tail_result(tail, judge_mod.judge_tail(pause_tick, tail.target_time),
+                                        pause_tick)
 
     def resume(self) -> None:
         self.fpga.resume_game()
@@ -235,11 +242,13 @@ class GameSession:
 
         self._sample_health(now)
         self.music.update(now, status)
+        self._log_timeline(now)
 
         if self.health.value <= 0 and not self.invincible:
             # 失败：立即结束音乐（尾奏不播），由 Runtime 进入失败结算
             self.state = self.ENDED
             self.music.stop()
+            game_log.log_level_end_fail()
         elif self._all_resolved():
             # 最后一个 key 判定完成：等待 OUTRO_WAIT_MS 后结束。
             # 音乐不停：剩余音乐 = 尾奏，由 Runtime 跨过场继续播放。
@@ -247,6 +256,28 @@ class GameSession:
                 self._end_delay_start_tick = now
             elif now - self._end_delay_start_tick >= ms_to_tick(CONFIG.TIMING.OUTRO_WAIT_MS):
                 self.state = self.ENDED
+                outro_s = int(tick_to_ms(self.music.remaining_tick(now)) / 1000.0)
+                game_log.log_level_end_chart(outro_s)
+
+    def _log_timeline(self, now: int) -> None:
+        """前奏 / 中场休息的进入与离开日志（各只报一次）。"""
+        if self.has_intro and now < self.intro_tick:
+            if not self._logged_intro:
+                seconds = int((tick_to_ms(self.intro_tick) - 1) / 1000.0) + 1  # 向上取整
+                game_log.log_intro_start(seconds)
+                self._logged_intro = True
+        elif self.has_intro and not self._logged_intro_done:
+            game_log.log_intro_end()
+            self._logged_intro_done = True
+        idx = next((i for i, (s, e) in enumerate(self._breaks) if s <= now < e), -1)
+        if idx != self._logged_break_idx:
+            if idx >= 0:
+                s, e = self._breaks[idx]
+                seconds = int((tick_to_ms(e - s) - 1) / 1000.0) + 1
+                game_log.log_break_start(seconds)
+            elif self._logged_break_idx >= 0:
+                game_log.log_break_end()
+            self._logged_break_idx = idx
 
     def _jitter_tick(self, unit_id: int) -> int:
         """模拟人手抖：±autoplay_jitter_ms 随机偏移，每个判定单元固定采样一次。"""
@@ -265,7 +296,7 @@ class GameSession:
             if tail is not None and tail.judgment_state is None:
                 t = tail.target_time + self._jitter_tick(tail.unit_id)
                 if t <= now:
-                    self._apply_tail_result(tail, judge_mod.judge_tail(t, tail.target_time))
+                    self._apply_tail_result(tail, judge_mod.judge_tail(t, tail.target_time), t)
             # Head / 单键：到 target 时间(+jitter) 自动按下（长键按住中不按新键）
             while True:
                 if self.matcher.active_tail(lane) is not None:
@@ -304,7 +335,7 @@ class GameSession:
             tail = self.matcher.match_up(lane, event.game_tick)
             if tail is not None and tail.judgment_state is None:
                 result = judge_mod.judge_tail(event.game_tick, tail.target_time)
-                self._apply_tail_result(tail, result)
+                self._apply_tail_result(tail, result, event.game_tick)
 
     def _auto_lost(self, now: int) -> None:
         for lane in range(1, 5):
@@ -316,7 +347,6 @@ class GameSession:
             tail = self.matcher.active_tail(lane)
             if tail is not None and tail.judgment_state is None and judge_mod.is_overdue(tail, now):
                 self._apply_tail_result(tail, JudgmentType.LOST)
-
     def _apply_head_result(self, head, result: JudgmentType, event_tick: int) -> None:
         head.judgment_state = result
         head.matched_input_timestamp = event_tick
@@ -337,8 +367,10 @@ class GameSession:
                 else:
                     note.life_state = LifeState.HOLDING  # 等待 Tail
         self._push_judgment(head.lane, result, event_tick)
+        self._log_judgment(note, head.lane, result, event_tick - head.target_time)
 
-    def _apply_tail_result(self, tail, result: JudgmentType) -> None:
+    def _apply_tail_result(self, tail, result: JudgmentType,
+                           event_tick: Optional[int] = None) -> None:
         tail.judgment_state = result
         self.matcher.resolve_tail(tail, result)
         self._record(result)
@@ -347,6 +379,27 @@ class GameSession:
             note.visual_state = VisualState.HIT_REMOVE if result is not JudgmentType.LOST else VisualState.LOST
         # Tail 判定显示用 lane 不变
         self._push_judgment(tail.lane, result, tail.target_time)
+        dt = (event_tick - tail.target_time) if event_tick is not None else None
+        self._log_judgment(None, tail.lane, result, dt, is_tail=True)
+
+    def _log_judgment(self, note, lane: int, result: JudgmentType,
+                      dt: Optional[int], is_tail: bool = False) -> None:
+        """逐 key 判定日志：类型 / 判定结果 / 延迟(ms) / 原因。"""
+        if is_tail or (note is not None and note.type is NoteType.LONG):
+            kind = "tail" if is_tail else "head_long"
+        else:
+            kind = "head"
+        if dt is None:
+            delta_ms = None
+            cause = "miss"
+        elif result is JudgmentType.LOST and not is_tail and dt >= 0:
+            # Head 自动 LOST（无输入，超过判定窗）
+            delta_ms = None
+            cause = "miss"
+        else:
+            delta_ms = int(round(tick_to_ms(dt)))
+            cause = "ok" if dt == 0 else ("early" if dt < 0 else "late")
+        game_log.log_judgment(kind, lane, result.value, delta_ms, cause)
 
     def _record(self, result: JudgmentType) -> None:
         self.health.apply(result)

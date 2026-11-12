@@ -8,12 +8,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Callable, List, Optional
 
-from config import CONFIG
+from config import CONFIG, tick_to_ms
 from content.models import GameResult, State
 from content.song_catalog import RANDOM_ENTRY, SongCatalog
 from audio.loop_music import LoopMusicPlayer
 from audio.preview_music import PreviewMusicPlayer
 from audio.song_stream import SongStreamPlayer
+import game_log
 from core.game_clock import GameClock
 from core.loader import CatalogLoader
 from core.state_machine import StateMachine
@@ -212,14 +213,18 @@ class Runtime:
             self.title_music.stop()
             # REPLAY：有前奏时跳到「前奏还剩 3s」的位置
             skip_ms = 0
-            if payload.get("replay") and song_id is not None:
-                pkg = self.catalog.get(song_id)
-                if pkg is not None:
-                    skip_ms = replay_skip_ms(pkg, CONFIG.TIMING.START_DELAY_MS)
-            self._start_game(song_id, skip_ms=skip_ms)
+            replay = bool(payload.get("replay"))
+            if replay:
+                game_log.log_pause_choice_replay()
+                if song_id is not None:
+                    pkg = self.catalog.get(song_id)
+                    if pkg is not None:
+                        skip_ms = replay_skip_ms(pkg, CONFIG.TIMING.START_DELAY_MS)
+            self._start_game(song_id, skip_ms=skip_ms, replay=replay)
         elif to_state is State.PLAYING:
             if payload.get("command") == "continue" and self.session is not None:
                 if self.session.state == GameSession.PAUSE:
+                    game_log.log_pause_choice_continue()
                     self.session.resume()
         elif to_state is State.SONG_SELECT:
             # 标题音乐在门完全关上后停（on_transition 于关门瞬间调用）
@@ -232,9 +237,11 @@ class Runtime:
             if self._outro_music is not None and self._outro_music.active:
                 stream = self._outro_music        # 结算返回：尾奏未完 -> 接管
                 self._outro_music = None
+                game_log.log_result_return_menu()
             elif self.session is not None and self.session.state == GameSession.PAUSE:
                 # 暂停返回菜单：音乐继续 = 视为尾奏 / 预览第一遍。
                 # 重锚点续播：正在发声的音符截断续响，无断口。
+                game_log.log_pause_choice_menu()
                 stream = self.session.music
                 self.session.stop(keep_audio=True)
                 pause_tick = self.fpga.poll()[1].game_tick
@@ -331,16 +338,21 @@ class Runtime:
         stage = self._load_stage
         if stage == "stage":
             # 1) FPGA 自检 15%
-            if not self.fpga.ping():
+            fpga_ok = self.fpga.ping()
+            game_log.log_load_fpga(fpga_ok)
+            if not fpga_ok:
                 self.load_errors.append("FPGA PING 失败")
             self._set_load(0.15)
             # 2) 蜂鸣器自检 5%
             self._set_load(0.20)
             # 3) grade.json 10%
+            grade_err = ""
             try:
                 self.grade_store.load()
             except OSError as exc:
+                grade_err = str(exc)
                 self.load_errors.append(f"grade.json 读取失败: {exc}")
+            game_log.log_load_grade(not grade_err, grade_err)
             self._set_load(0.30)
             # 4) 歌曲目录 + 预览计划 70%（后台线程）
             self._loader = CatalogLoader()
@@ -362,6 +374,7 @@ class Runtime:
                 self.load_errors.extend(str(e) for e in self.catalog.errors if e.fatal)
                 if not self.catalog.packages:
                     self.load_errors.append("无有效歌曲，启动失败")
+                game_log.log_load_done(len(self.catalog.packages))
                 self._set_load(1.0)
                 self._load_stage = "hold"
                 self._load_hold_until_ms = now_ms + CONFIG.TIMING.LOADING_HOLD_MS
@@ -385,7 +398,8 @@ class Runtime:
 
     # ---- 游戏 ----
 
-    def _start_game(self, song_id: Optional[str], skip_ms: int = 0) -> None:
+    def _start_game(self, song_id: Optional[str], skip_ms: int = 0,
+                    replay: bool = False) -> None:
         if song_id is None:
             return
         pkg = self.catalog.get(song_id)
@@ -404,6 +418,11 @@ class Runtime:
             skip_ms=skip_ms,
         )
         self.session.prepare()
+        game_log.log_level_start(
+            song_id, replay=replay,
+            has_intro=self.session.has_intro,
+            intro_seconds=tick_to_ms(self.session.intro_tick) / 1000.0,
+            skip_ms=skip_ms)
 
     def _stop_session(self, keep_audio: bool = False) -> None:
         if self.session is not None:
@@ -423,10 +442,14 @@ class Runtime:
         except OSError as exc:
             self.load_errors.append(f"grade.json 写入失败: {exc}")
         self._result_shot_pending = True   # 截图延后到门全开后
+        game_log.log_result(result)
         # 音乐移交：正常结束保留音乐流（尾奏继续），失败时流已停止
         stream = self.session.music
         if stream.active and not stream.finished:
             self._outro_music = stream
+            now_tick = self.session.clock.current_game_tick
+            game_log.log_outro_takeover(
+                int(tick_to_ms(stream.remaining_tick(now_tick)) / 1000.0))
         self._stop_session(keep_audio=self._outro_music is not None)
 
     def _finish_game(self, now_ms: int) -> None:
