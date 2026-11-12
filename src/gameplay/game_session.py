@@ -398,7 +398,10 @@ class GameSession:
             cause = "miss"
         else:
             delta_ms = int(round(tick_to_ms(dt)))
-            cause = "ok" if dt == 0 else ("early" if dt < 0 else "late")
+            if result is JudgmentType.PURE:
+                cause = "ok"      # PURE 即命中合格（OK），不再细分早/晚
+            else:
+                cause = "ok" if dt == 0 else ("early" if dt < 0 else "late")
         game_log.log_judgment(kind, lane, result.value, delta_ms, cause)
 
     def _record(self, result: JudgmentType) -> None:

@@ -144,6 +144,8 @@ class Runtime:
         self._wipe_payload = payload
         self._wipe_on_closed = on_closed
         self._wipe_reopen = reopen
+        if to_state is not None:
+            game_log.log_wipe_close(to_state.value)
         self.door.start_close(self._now_ms)
 
     def _transition_now(self, to_state: State, payload: dict) -> None:
@@ -171,6 +173,7 @@ class Runtime:
         elif self._wipe == "opening":
             if self.door.is_open:
                 self._wipe = None
+                game_log.log_wipe_open(self.sm.state.value)
                 # 确认退出开门瞬间：武装按键（此后 1s 内 K1~K5 无效）
                 if self.sm.state is State.EXIT_CONFIRM:
                     self.sm.screen.arm(self._now_ms)
@@ -343,8 +346,10 @@ class Runtime:
             if not fpga_ok:
                 self.load_errors.append("FPGA PING 失败")
             self._set_load(0.15)
+            game_log.log_load_stage("FPGA 自检", 15)
             # 2) 蜂鸣器自检 5%
             self._set_load(0.20)
+            game_log.log_load_stage("蜂鸣器自检", 20)
             # 3) grade.json 10%
             grade_err = ""
             try:
@@ -354,7 +359,9 @@ class Runtime:
                 self.load_errors.append(f"grade.json 读取失败: {exc}")
             game_log.log_load_grade(not grade_err, grade_err)
             self._set_load(0.30)
+            game_log.log_load_stage("成绩记录读取", 30)
             # 4) 歌曲目录 + 预览计划 70%（后台线程）
+            game_log.log_load_stage("歌曲目录与预览计划（后台）", 30)
             self._loader = CatalogLoader()
             self._loader.start()
             self._load_stage = "songs"
@@ -375,6 +382,7 @@ class Runtime:
                 if not self.catalog.packages:
                     self.load_errors.append("无有效歌曲，启动失败")
                 game_log.log_load_done(len(self.catalog.packages))
+                game_log.log_load_stage("全部加载", 100)
                 self._set_load(1.0)
                 self._load_stage = "hold"
                 self._load_hold_until_ms = now_ms + CONFIG.TIMING.LOADING_HOLD_MS
@@ -418,6 +426,9 @@ class Runtime:
             skip_ms=skip_ms,
         )
         self.session.prepare()
+        game_log.log_level_prepare(
+            song_id, len(self.session.chart_notes), self.session.total_judgments,
+            len(self.session.audio_events), len(pkg.breaks))
         game_log.log_level_start(
             song_id, replay=replay,
             has_intro=self.session.has_intro,
@@ -433,6 +444,7 @@ class Runtime:
         """门关好后：生成结算数据（切状态由 wipe 完成）。"""
         if self.session is None:
             return
+        game_log.log_result_build()
         now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
         result = self.session.finish(now)
         self.current_result = result
@@ -492,8 +504,11 @@ class Runtime:
             self._result_shot_pending = False
             try:
                 if self.current_result is not None:
-                    save_screenshot(self.fb, self.current_result.song_id)
+                    path = save_screenshot(self.fb, self.current_result.song_id)
+                    if path is not None:
+                        game_log.log_result_shot(path)
             except OSError as exc:
+                game_log.log_result_shot_fail(str(exc))
                 self.load_errors.append(f"截图保存失败: {exc}")
         if self.display is not None:
             self.display.write(self.fb)

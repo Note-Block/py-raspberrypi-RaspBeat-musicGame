@@ -2,10 +2,15 @@
 
 - 每条日志一个模板常量（在「文案模板」区），函数只负责填参数。
 - 想改某条日志的措辞，直接改对应模板字符串即可。
-- 全部使用 DEBUG 级别；入口（main.py）把根 logger 设为 DEBUG 即可看到。
+
+级别约定：
+- INFO    加载过程（启动加载 / 界面切换时的加载）
+- DEBUG   操作（按键、菜单、判定、预览模式、过场等）
+- WARNING 丢帧等性能提醒
+- ERROR   严重错误（硬件自检失败、加载崩溃、歌曲错误等）
 
 覆盖：
-1. 加载过程（检查 / 歌曲 / 预览计划）
+1. 加载过程（检查 / 歌曲 / 预览计划 / 界面切换加载）
 2. 主界面
 3. 菜单（选中歌曲 / 预览模式）
 4. 关卡（入口 / 前奏 / 休息 / 判定 / 结束原因 / 暂停与选择）
@@ -22,8 +27,20 @@ from logging_utils import get_logger
 log = get_logger("game")
 
 
+def _info(template: str, **kwargs) -> None:
+    log.info(template.format(**kwargs))
+
+
 def _debug(template: str, **kwargs) -> None:
     log.debug(template.format(**kwargs))
+
+
+def _warning(template: str, **kwargs) -> None:
+    log.warning(template.format(**kwargs))
+
+
+def _error(template: str, **kwargs) -> None:
+    log.error(template.format(**kwargs))
 
 
 def _debug_hot(template: str, **kwargs) -> None:
@@ -36,6 +53,7 @@ def _debug_hot(template: str, **kwargs) -> None:
 
 # ---- 加载 ----
 MSG_LOAD_BEGIN = "加载：开始加载（后台线程）"
+MSG_LOAD_STAGE = "加载：{name}（进度 {pct}%）"
 MSG_LOAD_FPGA_OK = "加载：FPGA 自检通过"
 MSG_LOAD_FPGA_FAIL = "加载：FPGA 自检失败（PING 无响应）"
 MSG_LOAD_GRADE_OK = "加载：成绩记录 grade.json 读取成功"
@@ -47,6 +65,17 @@ MSG_LOAD_PLAN_OK = "加载：预览计划 {song_id} 就绪"
 MSG_LOAD_PLAN_BAD = "加载：预览计划 {song_id} 无效（无音乐，不播预览）"
 MSG_LOAD_DONE = "加载：全部完成，{n} 首歌曲可用"
 MSG_LOAD_CRASH = "加载：后台线程异常：{error}"
+MSG_HW_INIT = "加载：硬件初始化 {name}"
+MSG_HW_INIT_OK = "加载：硬件初始化 {name} 完成"
+MSG_LOAD_LEVEL_PREPARE = "加载：关卡准备 {song_id}（谱面 {chart} 音符 / 判定单元 {units} / 音频事件 {events} / 休息段 {breaks} 处）"
+MSG_RESULT_BUILD = "加载：生成结算数据并写入成绩记录"
+MSG_RESULT_SHOT = "加载：结算截图已保存 {path}"
+MSG_RESULT_SHOT_FAIL = "结算截图保存失败：{error}"
+MSG_FRAME_DROP = "警告：丢帧 本帧耗时 {cost_ms}ms（预算 {budget_ms}ms）"
+
+# ---- 过场（DEBUG 操作日志） ----
+MSG_WIPE_CLOSE = "过场：关门（前往 {target}）"
+MSG_WIPE_OPEN = "过场：开门（进入 {target}）"
 
 # ---- 主界面 ----
 MSG_TITLE_ENTER = "主界面：标题画面（任意键进入菜单）"
@@ -107,45 +136,94 @@ MSG_EXIT_SHUTDOWN = "退出确认：K5 确认退出，关门后结束程序"
 
 # ===================== 函数（不改文案，只填参数） =====================
 
-# ---- 加载 ----
+# ---- 加载（INFO；失败 ERROR） ----
 def log_load_begin() -> None:
-    _debug(MSG_LOAD_BEGIN)
+    _info(MSG_LOAD_BEGIN)
+
+
+def log_load_stage(name: str, pct: int) -> None:
+    _info(MSG_LOAD_STAGE, name=name, pct=pct)
+
+
+def log_hw_init(name: str) -> None:
+    _info(MSG_HW_INIT, name=name)
+
+
+def log_hw_init_ok(name: str) -> None:
+    _info(MSG_HW_INIT_OK, name=name)
 
 
 def log_load_fpga(ok: bool) -> None:
-    _debug(MSG_LOAD_FPGA_OK if ok else MSG_LOAD_FPGA_FAIL)
+    if ok:
+        _info(MSG_LOAD_FPGA_OK)
+    else:
+        _error(MSG_LOAD_FPGA_FAIL)
 
 
 def log_load_grade(ok: bool, error: str = "") -> None:
     if ok:
-        _debug(MSG_LOAD_GRADE_OK)
+        _info(MSG_LOAD_GRADE_OK)
     else:
-        _debug(MSG_LOAD_GRADE_FAIL, error=error)
+        _error(MSG_LOAD_GRADE_FAIL, error=error)
 
 
 def log_load_scan_done(n: int) -> None:
-    _debug(MSG_LOAD_SCAN_DONE, n=n)
+    _info(MSG_LOAD_SCAN_DONE, n=n)
 
 
 def log_load_song(song_id: str, music: int, chart: int, breaks: int, seconds: float) -> None:
-    _debug(MSG_LOAD_SONG_OK, song_id=song_id, music=music, chart=chart,
-           breaks=breaks, seconds=seconds)
+    _info(MSG_LOAD_SONG_OK, song_id=song_id, music=music, chart=chart,
+          breaks=breaks, seconds=seconds)
 
 
 def log_load_song_error(song_id: str, error: str) -> None:
-    _debug(MSG_LOAD_SONG_ERR, song_id=song_id, error=error)
+    _error(MSG_LOAD_SONG_ERR, song_id=song_id, error=error)
 
 
 def log_load_plan(song_id: str, ok: bool) -> None:
-    _debug(MSG_LOAD_PLAN_OK if ok else MSG_LOAD_PLAN_BAD, song_id=song_id)
+    if ok:
+        _info(MSG_LOAD_PLAN_OK, song_id=song_id)
+    else:
+        _error(MSG_LOAD_PLAN_BAD, song_id=song_id)
 
 
 def log_load_done(n: int) -> None:
-    _debug(MSG_LOAD_DONE, n=n)
+    _info(MSG_LOAD_DONE, n=n)
 
 
 def log_load_crash(error: str) -> None:
-    _debug(MSG_LOAD_CRASH, error=error)
+    _error(MSG_LOAD_CRASH, error=error)
+
+
+def log_level_prepare(song_id: str, chart: int, units: int, events: int,
+                      breaks: int) -> None:
+    _info(MSG_LOAD_LEVEL_PREPARE, song_id=song_id, chart=chart, units=units,
+          events=events, breaks=breaks)
+
+
+def log_result_build() -> None:
+    _info(MSG_RESULT_BUILD)
+
+
+def log_result_shot(path) -> None:
+    _info(MSG_RESULT_SHOT, path=path)
+
+
+def log_result_shot_fail(error: str) -> None:
+    _error(MSG_RESULT_SHOT_FAIL, error=error)
+
+
+def log_frame_drop(cost_ms: float, budget_ms: int) -> None:
+    _warning(MSG_FRAME_DROP, cost_ms=f"{cost_ms:.1f}", budget_ms=budget_ms)
+
+
+# ---- 过场（DEBUG 操作日志） ----
+def log_wipe_close(target: str) -> None:
+    _debug(MSG_WIPE_CLOSE, target=target)
+
+
+def log_wipe_open(target: str) -> None:
+    _debug(MSG_WIPE_OPEN, target=target)
 
 
 # ---- 主界面 ----
