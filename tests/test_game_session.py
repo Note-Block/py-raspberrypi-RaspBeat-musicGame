@@ -518,7 +518,9 @@ def test_snapshot_accuracy_display_floors():
         ChartNote(note_id=2, lane=3, type=NoteType.SINGLE, head_time=T(3000)),
     ]
     sess, fpga, _ = new_session(notes)
-    assert sess.snapshot().accuracy == 100       # 首个判定前显示 100%
+    snap = sess.snapshot()
+    assert snap.accuracy == 100       # 首个判定前显示 100%
+    assert snap.grade is Grade.S      # 开局默认准确率 100% -> S
     fpga.advance(1000)
     fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000))
     sess.tick()                                  # 1 PURE

@@ -523,9 +523,14 @@ class GameSession:
         now = self.clock.current_game_tick
         score = final_score(self.score_weight, self.total_judgments, self.far > 0 or self.lost > 0)
         judged = self.judged_count
-        # 等级按准确率实时判定；HUD 显示向下取整（59.9 -> 59），首个判定前显示 100%
-        grade = grade_for_accuracy(compute_accuracy(self.pure, judged))
-        accuracy_display = 100 if judged == 0 else int(compute_accuracy(self.pure, judged))
+        # 等级按准确率实时判定；HUD 显示向下取整（59.9 -> 59）。
+        # 开局默认准确率 100%：等级 S、显示 100%。
+        if judged == 0:
+            grade = Grade.S
+            accuracy_display = 100
+        else:
+            grade = grade_for_accuracy(compute_accuracy(self.pure, judged))
+            accuracy_display = int(compute_accuracy(self.pure, judged))
         # 性能：只把「可能出现在屏幕上」的音符放进快照。
         # 密集谱面（如 985 音符）若每帧为全部音符建对象，单帧就要 8ms+。
         # 窗口 = [now - 已划过余量, now + 提前出现时间]；长键用 tail_time 兜住。
