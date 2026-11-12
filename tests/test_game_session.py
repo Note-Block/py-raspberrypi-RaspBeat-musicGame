@@ -4,7 +4,8 @@ from pathlib import Path
 
 from config import CONFIG, ms_to_tick
 from content.models import (
-    ChartNote, InputType, JudgmentType, Key, MusicNote, NoteType, SongMeta, SongPackage, TempoMap,
+    ChartNote, Grade, InputType, JudgmentType, Key, MusicNote, NoteType, SongMeta,
+    SongPackage, Status, TempoMap,
 )
 from core.game_clock import GameClock
 from gameplay.game_session import GameSession
@@ -474,3 +475,55 @@ def test_replay_skip_music_aligned_and_silent_until_start():
     fpga.advance(1100)
     sess.tick()
     assert any(e.midi_note == 65 for e in fpga._audio_sent)
+
+
+def test_result_accuracy_pure_over_total():
+    """结果准确率 = PURE / 已判定 key（FAR 不算分）。"""
+    from gameplay.result import build_result, compute_accuracy
+    r = build_result(song_id="x", score=800, grade=Grade.A, status=Status.F,
+                     pure=9, far=1, lost=0, max_combo=10,
+                     health_history=((0, 70),), completed_at="t")
+    assert r.accuracy == 90.0                    # 9/10，FAR 不计分
+    assert compute_accuracy(97, 100) == 97.0
+    assert compute_accuracy(980, 1000) == 98.0
+
+
+def test_grade_by_accuracy_and_fail_forces_d():
+    """等级按准确率；血条归零失败强制 D。"""
+    notes = [ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(1000))]
+    fpga = FakeFpgaLink()
+    clock = GameClock()
+    sess = GameSession(make_pkg_full(notes, total_ms=8000), fpga, clock,
+                       autoplay=True, start_delay_ms=0)
+    sess.prepare()
+    sess.start_playing()
+    fpga.advance(1050)
+    sess.tick()                                  # 全 PURE
+    result = sess.finish("t")
+    assert result.accuracy == 100.0
+    assert result.grade is Grade.S               # 准确率 100% -> S
+
+    sess.health.value = 0                        # 模拟血条归零
+    failed = sess.finish("t")
+    assert failed.status is Status.L
+    assert failed.grade is Grade.D               # 失败强制 D
+    assert failed.accuracy == 100.0              # 准确率本身不受影响
+
+
+def test_snapshot_accuracy_display_floors():
+    """HUD 实时准确率：首个判定前 100%；显示向下取整（33.3 -> 33）。"""
+    notes = [
+        ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(1000)),
+        ChartNote(note_id=1, lane=2, type=NoteType.SINGLE, head_time=T(2000)),
+        ChartNote(note_id=2, lane=3, type=NoteType.SINGLE, head_time=T(3000)),
+    ]
+    sess, fpga, _ = new_session(notes)
+    assert sess.snapshot().accuracy == 100       # 首个判定前显示 100%
+    fpga.advance(1000)
+    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000))
+    sess.tick()                                  # 1 PURE
+    fpga.advance(2400)                           # K2/K3 超窗自动 LOST
+    sess.tick()
+    assert sess.pure == 1 and sess.lost == 2
+    snap = sess.snapshot()
+    assert snap.accuracy == 33                   # 1/3 = 33.3 -> 33

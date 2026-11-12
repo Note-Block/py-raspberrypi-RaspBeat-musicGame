@@ -5,7 +5,7 @@ from typing import Optional
 
 from config import CONFIG
 from core.events import StateChange
-from content.models import InputType, Key, State
+from content.models import Grade, InputType, Key, State
 from render.framebuffer import Framebuffer
 from render.image import blit
 from render.primitives import fill_rect_checker, line
@@ -70,8 +70,8 @@ class ResultScreen(ScreenBase):
                                       self.ctx.font_3x4, *ui.RESULT_CHART_AUTHOR_POS)
 
         # Grade / Score / Status
-        # 满分（1000，Grade S）：显示 scoreBigFont/S.png；否则显示等级字符
-        if result.score >= 1000:
+        # 等级按准确率：S 用 scoreBigFont/S.png，其余显示等级字符
+        if result.grade is Grade.S:
             s_img = self.ctx.image(CONFIG.FONTS.FONT_SCORE_BIG_DIR / "S.png")
             if s_img:
                 blit(fb, s_img, *ui.RESULT_GRADE_POS)

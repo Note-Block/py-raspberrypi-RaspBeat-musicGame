@@ -68,6 +68,7 @@ class GameplayScreen(ScreenBase):
 
         draw_text(fb, snap.grade.value, self.ctx.font_big, *ui.GAME_GRADE_POS)
         draw_text(fb, format_score4(snap.score), self.ctx.font_3x4, *ui.GAME_SCORE_POS)
+        draw_text(fb, f"{snap.accuracy}%", self.ctx.font_3x4, *ui.GAME_ACCURACY_POS)
         draw_text(fb, format_combo(snap.combo), self.ctx.font_3x4, *ui.GAME_COMBO_POS)
 
         # 歌曲时长（右上角参考系）。前奏为负时间：主串位置完全不变，

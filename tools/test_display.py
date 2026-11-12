@@ -177,6 +177,7 @@ def run_game(ctx: RenderContext, display, fb: Framebuffer, song_id: str, health:
         grade=Grade.A,
         health=health,
         combo=50,
+        accuracy=80,
         song_time_tick=now_tick,
         song_total_tick=total_tick,
         song_title=pkg.meta.title,

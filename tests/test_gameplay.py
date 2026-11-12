@@ -2,7 +2,7 @@
 from config import CONFIG, ms_to_tick
 from content.models import ChartNote, InputEvent, InputType, JudgmentKind, JudgmentType, Key, NoteType
 from gameplay.combo import Combo
-from gameplay.grade import compare_grade, grade_for_score, Grade
+from gameplay.grade import compare_grade, grade_for_accuracy, Grade
 from gameplay.health import Health, apply_health
 from gameplay.input_matcher import InputMatcher, build_units
 from gameplay.judge import judge_down, judge_tail, is_overdue
@@ -148,15 +148,17 @@ def test_score_round_half_up():
 
 
 def test_grade():
-    assert grade_for_score(1000) == Grade.S
-    assert grade_for_score(999) == Grade.A
-    assert grade_for_score(900) == Grade.A
-    assert grade_for_score(899) == Grade.B
-    assert grade_for_score(700) == Grade.B
-    assert grade_for_score(699) == Grade.C
-    assert grade_for_score(500) == Grade.C
-    assert grade_for_score(499) == Grade.D
-    assert grade_for_score(0) == Grade.D
+    # 等级按准确率（精确值判定）：S≥98 A≥90 B≥80 C≥60 D<60
+    assert grade_for_accuracy(100.0) == Grade.S
+    assert grade_for_accuracy(98.0) == Grade.S
+    assert grade_for_accuracy(97.9) == Grade.A
+    assert grade_for_accuracy(90.0) == Grade.A
+    assert grade_for_accuracy(89.9) == Grade.B
+    assert grade_for_accuracy(80.0) == Grade.B
+    assert grade_for_accuracy(79.9) == Grade.C
+    assert grade_for_accuracy(60.0) == Grade.C
+    assert grade_for_accuracy(59.9) == Grade.D
+    assert grade_for_accuracy(0.0) == Grade.D
     assert compare_grade(Grade.S, Grade.A) > 0
     assert compare_grade(Grade.D, Grade.C) < 0
 
@@ -175,9 +177,12 @@ def test_status():
 
 
 def test_accuracy_floor_one_decimal():
-    assert compute_accuracy(10, 0, 10) == 100.0      # 全 PURE
-    assert compute_accuracy(9, 1, 10) == 92.0        # (9*10+1*2)*100/10 = 9200/10=920 -> 92.0
-    assert compute_accuracy(0, 0, 10) == 0.0
-    # 截取不四舍五入：98.95 -> 98.9
-    # pure=8, far=1, lost=1, total=10 -> (80+2)*100/10 = 820 -> 82.0
-    assert compute_accuracy(8, 1, 10) == 82.0
+    # 公式 = PURE / 已判定 key（含 FAR/LOST）× 100%，向下截取一位小数
+    assert compute_accuracy(10, 10) == 100.0      # 全 PURE
+    assert compute_accuracy(9, 10) == 90.0        # 一个 LOST/FAR：FAR 不算分
+    assert compute_accuracy(0, 10) == 0.0
+    # 截取不四舍五入：599/1000 -> 59.9
+    assert compute_accuracy(599, 1000) == 59.9
+    # 5999/10000 -> 59.9
+    assert compute_accuracy(5999, 10000) == 59.9
+    assert compute_accuracy(1, 0) == 0.0          # 无判定

@@ -39,6 +39,7 @@ class GameplaySnapshot:
     grade: Grade
     health: int
     combo: int
+    accuracy: int                # 实时准确率显示值（整数百分比，floor；首个判定前 100）
     song_time_tick: int          # 原始游戏时间（音符渲染/判定显示用）
     song_total_tick: int
     song_title: str

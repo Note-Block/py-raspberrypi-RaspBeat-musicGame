@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from config import CONFIG, ms_to_tick, tick_to_ms
 from content.models import (
     ChartNote, GameResult, Grade, InputEvent, InputType, JudgmentDisplay, JudgmentType,
-    Key, LifeState, NoteType, SongPackage, VisualState,
+    Key, LifeState, NoteType, SongPackage, Status, VisualState,
 )
 from audio.song_stream import SongStreamPlayer
 from audio.voice_allocator import allocate_voices
@@ -21,10 +21,10 @@ from hardware.fpga_link import FpgaLink
 from render.render_snapshot import BreakOverlayState
 from . import judge as judge_mod
 from .combo import Combo
-from .grade import grade_for_score
+from .grade import grade_for_accuracy
 from .health import Health
 from .input_matcher import InputMatcher, build_units
-from .result import build_result
+from .result import build_result, compute_accuracy
 from .score import final_score, weight_of
 from .status import status_for
 
@@ -435,6 +435,11 @@ class GameSession:
                 return False
         return True
 
+    @property
+    def judged_count(self) -> int:
+        """目前已判定的 key 数（短键 + 长键头/尾 + LOST 也算）。"""
+        return self.pure + self.far + self.lost
+
     def overlay_state(self) -> Optional[BreakOverlayState]:
         """休息倒计时遮盖状态（前奏 / 中场休息），渲染层只读。
 
@@ -484,7 +489,11 @@ class GameSession:
             self.health.value, score, self.pure, self.far, self.lost,
             self.combo.max, self.total_judgments,
         )
-        grade = grade_for_score(score)
+        # 等级按准确率；血条归零失败强制 D
+        if status is Status.L:
+            grade = Grade.D
+        else:
+            grade = grade_for_accuracy(compute_accuracy(self.pure, self.judged_count))
         history = list(self.health_history)
         # 失败(L)结算：生命值必须为 0，曲线终点落在最低（在最后采样点竖直到底）
         if status.value == "L" and history and history[-1][1] != 0:
@@ -504,7 +513,10 @@ class GameSession:
         from render.render_snapshot import GameplaySnapshot, NoteRenderInfo
         now = self.clock.current_game_tick
         score = final_score(self.score_weight, self.total_judgments, self.far > 0 or self.lost > 0)
-        grade = grade_for_score(score)
+        judged = self.judged_count
+        # 等级按准确率实时判定；HUD 显示向下取整（59.9 -> 59），首个判定前显示 100%
+        grade = grade_for_accuracy(compute_accuracy(self.pure, judged))
+        accuracy_display = 100 if judged == 0 else int(compute_accuracy(self.pure, judged))
         # 性能：只把「可能出现在屏幕上」的音符放进快照。
         # 密集谱面（如 985 音符）若每帧为全部音符建对象，单帧就要 8ms+。
         # 窗口 = [now - 已划过余量, now + 提前出现时间]；长键用 tail_time 兜住。
@@ -525,6 +537,7 @@ class GameSession:
         )
         return GameplaySnapshot(
             score=score, grade=grade, health=self.health.value, combo=self.combo.current,
+            accuracy=accuracy_display,
             song_time_tick=now, song_total_tick=self.song_total_tick,
             song_title=self.package.meta.title,
             notes=notes, judgments=judgments,
