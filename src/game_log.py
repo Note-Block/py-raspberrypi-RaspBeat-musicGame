@@ -1,17 +1,17 @@
-"""游戏事件日志：所有运行期日志文案与级别都集中在本文件，便于统一修改。
+"""游戏事件日志:所有运行期日志文案与级别都集中在本文件，便于统一修改。
 
-- 「文案模板」区：每条日志一个模板常量，改措辞直接改模板字符串。
-- 「每条日志的级别」区（LOG_LEVELS）：每条日志一个键，值可选
+- 「文案模板」区:每条日志一个模板常量，改措辞直接改模板字符串。
+- 「每条日志的级别」区(LOG_LEVELS):每条日志一个键，值可选
   logging.INFO / logging.DEBUG / logging.WARNING / logging.ERROR，
   想调某条日志的级别只改这里。
 - 函数区只负责填参数，不关心措辞与级别。
 
-覆盖：
-1. 加载过程（检查 / 歌曲 / 预览计划 / 界面切换加载）
+覆盖:
+1. 加载过程(检查 / 歌曲 / 预览计划 / 界面切换加载)
 2. 主界面
-3. 菜单（选中歌曲 / 预览模式）
-4. 关卡（入口 / 前奏 / 休息 / 判定 / 结束原因 / 暂停与选择）
-5. 结束展示（胜负 / 得分 / 状态 / 评价）
+3. 菜单(选中歌曲 / 预览模式)
+4. 关卡(入口 / 前奏 / 休息 / 判定 / 结束原因 / 暂停与选择)
+5. 结束展示(胜负 / 得分 / 状态 / 评价)
 6. 退出确认
 """
 from __future__ import annotations
@@ -25,14 +25,14 @@ log = get_logger("game")
 
 
 def _emit(key: str, template: str, **kwargs) -> None:
-    """按 LOG_LEVELS 里登记的级别输出。DEBUG 关闭时先短路（含高频判定日志）。"""
+    """按 LOG_LEVELS 里登记的级别输出。DEBUG 关闭时先短路(含高频判定日志)。"""
     level = LOG_LEVELS.get(key, logging.DEBUG)
     if level == logging.DEBUG and not log.isEnabledFor(logging.DEBUG):
         return
     log.log(level, template.format(**kwargs))
 
 
-# ===================== 每条日志的级别（可随意改） =====================
+# ===================== 每条日志的级别(可随意改) =====================
 # logging.INFO=加载/常规信息，logging.DEBUG=操作细节，logging.ERROR=错误
 
 LOG_LEVELS = {
@@ -57,133 +57,138 @@ LOG_LEVELS = {
     "result_shot": logging.INFO,
     "result_shot_fail": logging.ERROR,
     # ---- 过场 ----
-    "wipe_close": logging.DEBUG,
-    "wipe_open": logging.DEBUG,
+    "wipe_close": logging.INFO,
+    "wipe_open": logging.INFO,
     # ---- 主界面 ----
-    "title_enter": logging.DEBUG,
-    "title_key": logging.DEBUG,
+    "title_enter": logging.INFO,
+    "title_key": logging.INFO,
     # ---- 菜单 ----
-    "menu_enter": logging.DEBUG,
+    "menu_enter": logging.INFO,
     "menu_select": logging.DEBUG,
     "menu_confirm": logging.DEBUG,
-    "menu_random_pick": logging.DEBUG,
+    "menu_random_pick": logging.INFO,
     "menu_exit_hold": logging.DEBUG,
     "preview_mode_point": logging.DEBUG,
     "preview_mode_loop": logging.DEBUG,
     "preview_mode_outro": logging.DEBUG,
     "preview_outro_to_loop": logging.DEBUG,
     # ---- 关卡 ----
-    "level_start": logging.DEBUG,
-    "intro_start": logging.DEBUG,
-    "intro_end": logging.DEBUG,
-    "break_start": logging.DEBUG,
-    "break_end": logging.DEBUG,
+    "level_start": logging.INFO,
+    "intro_start": logging.INFO,
+    "intro_end": logging.INFO,
+    "break_start": logging.INFO,
+    "break_end": logging.INFO,
     "judgment": logging.DEBUG,
-    "level_end_fail": logging.DEBUG,
-    "level_end_chart": logging.DEBUG,
-    "pause_enter": logging.DEBUG,
-    "pause_choice_continue": logging.DEBUG,
-    "pause_choice_replay": logging.DEBUG,
-    "pause_choice_menu": logging.DEBUG,
+    "level_end_fail": logging.INFO,
+    "level_end_chart": logging.INFO,
+    "pause_enter": logging.INFO,
+    "pause_choice_continue": logging.INFO,
+    "pause_choice_replay": logging.INFO,
+    "pause_choice_menu": logging.INFO,
     "outro_takeover": logging.DEBUG,
-    "result_return_menu": logging.DEBUG,
+    "result_return_menu": logging.INFO,
     # ---- 结束展示 ----
-    "result_pass": logging.DEBUG,
-    "result_fail": logging.DEBUG,
-    "result_detail": logging.DEBUG,
+    "result_pass": logging.INFO,
+    "result_fail": logging.INFO,
+    "result_detail": logging.INFO,
     # ---- 退出确认 ----
-    "exit_enter": logging.DEBUG,
-    "exit_armed": logging.DEBUG,
-    "exit_return": logging.DEBUG,
-    "exit_shutdown": logging.DEBUG,
+    "exit_enter": logging.INFO,
+    "exit_armed": logging.INFO,
+    "exit_return": logging.INFO,
+    "exit_shutdown": logging.INFO,
 }
 
 
-# ===================== 文案模板（可随意改写） =====================
+# ===================== 文案模板(可随意改写) =====================
 
 # ---- 加载 ----
-MSG_LOAD_BEGIN = "加载：开始加载（后台线程）"
-MSG_LOAD_STAGE = "加载：{name}（进度 {pct}%）"
-MSG_LOAD_FPGA_OK = "加载：FPGA 自检通过"
-MSG_LOAD_FPGA_FAIL = "加载：FPGA 自检失败（PING 无响应）"
-MSG_LOAD_GRADE_OK = "加载：成绩记录 grade.json 读取成功"
-MSG_LOAD_GRADE_FAIL = "加载：成绩记录读取失败：{error}"
-MSG_LOAD_SCAN_DONE = "加载：目录扫描完成，共 {n} 首歌曲"
-MSG_LOAD_SONG_OK = "加载：歌曲 {song_id} 有效（音乐 {music} 音符 / 谱面 {chart} 音符 / 休息段 {breaks} 处 / 时长 {seconds}s）"
-MSG_LOAD_SONG_ERR = "加载：歌曲 {song_id} 错误：{error}"
-MSG_LOAD_PLAN_OK = "加载：预览计划 {song_id} 就绪"
-MSG_LOAD_PLAN_BAD = "加载：预览计划 {song_id} 无效（无音乐，不播预览）"
-MSG_LOAD_DONE = "加载：全部完成，{n} 首歌曲可用"
-MSG_LOAD_CRASH = "加载：后台线程异常：{error}"
-MSG_HW_INIT = "加载：硬件初始化 {name}"
-MSG_HW_INIT_OK = "加载：硬件初始化 {name} 完成"
-MSG_LOAD_LEVEL_PREPARE = "加载：关卡准备 {song_id}（谱面 {chart} 音符 / 判定单元 {units} / 音频事件 {events} / 休息段 {breaks} 处）"
-MSG_RESULT_BUILD = "加载：生成结算数据并写入成绩记录"
-MSG_RESULT_SHOT = "加载：结算截图已保存 {path}"
-MSG_RESULT_SHOT_FAIL = "结算截图保存失败：{error}"
+MSG_LOAD_BEGIN = "LOAD: Start Load"
+MSG_LOAD_STAGE = "LOAD:{name} {pct}%"
+MSG_LOAD_FPGA_OK = "LOAD:FPGA Pass"
+MSG_LOAD_FPGA_FAIL = "LOAD:FPGA Ping request timed out"
+MSG_LOAD_GRADE_OK = "LOAD:grade.json loaded successfully"
+MSG_LOAD_GRADE_FAIL = "LOAD:grade.json failed to load: {error}"
+MSG_LOAD_SCAN_DONE = "LOAD:Scan completed, {n} songs found"
+
+MSG_LOAD_SONG_OK = "LOAD:Song {song_id}:Music {music} note , Map {chart} Key / Rest {breaks} / Time {seconds}s)"
+MSG_LOAD_SONG_ERR = "LOAD:Song {song_id}:Error:{error}"
+
+MSG_LOAD_PLAN_OK = "LOAD:Preview plan {song_id} is ready"
+MSG_LOAD_PLAN_BAD = "LOAD:Preview plan {song_id} is bad, no music, no preview"
+MSG_LOAD_DONE = "LOAD:All completed, {n} songs OK"
+MSG_LOAD_CRASH = "LOAD:Background thread Error:{error}"
+MSG_HW_INIT = "LOAD:Hardware {name}"
+MSG_HW_INIT_OK = "LOAD:Hardware {name} completed"
+
+MSG_LOAD_LEVEL_PREPARE = "LOAD:Level Ready {song_id}: Map {chart} Key , Judge {units} , AudioEvent {events} , Rest {breaks} "
+
+MSG_RESULT_BUILD = "LOAD:Build and save grade data"
+MSG_RESULT_SHOT = "LOAD:grade screenshot saved {path}"
+MSG_RESULT_SHOT_FAIL = "LOAD:Failed to save grade screenshot:{error}"
 
 # ---- 过场 ----
-MSG_WIPE_CLOSE = "过场：关门（前往 {target}）"
-MSG_WIPE_OPEN = "过场：开门（进入 {target}）"
+MSG_WIPE_CLOSE = "Wipe: Closing door: Go to {target}"
+MSG_WIPE_OPEN = "Wipe: Opening door: entering {target}"
 
 # ---- 主界面 ----
-MSG_TITLE_ENTER = "主界面：标题画面（任意键进入菜单）"
-MSG_TITLE_KEY = "主界面：按键，前往歌曲菜单"
+MSG_TITLE_ENTER = "Main Menu: Title Screen"
+MSG_TITLE_KEY = "Main Menu: Key pressed, navigating to song menu"
 
 # ---- 菜单 ----
-MSG_MENU_ENTER = "菜单：进入歌曲列表（共 {n} 项，含 RANDOM）"
-MSG_MENU_SELECT = "菜单：选中 {index}/{total} {song_id}"
-MSG_MENU_CONFIRM = "菜单：确认进入关卡 {song_id}"
-MSG_MENU_RANDOM_PICK = "菜单：随机抽到 {song_id}"
-MSG_MENU_EXIT_HOLD = "菜单：K5 长按，进入退出确认"
+MSG_MENU_ENTER = "Menu: Enter menu, {n} songs OK has RANDOM" 
+MSG_MENU_SELECT = "Menu: Selected {index}/{total} {song_id}"
+MSG_MENU_CONFIRM = "Menu: Entering level {song_id}"
+MSG_MENU_RANDOM_PICK = "Menu: RANDOM to {song_id}"
+MSG_MENU_EXIT_HOLD = "Menu: Hold K5 to exit"
 
-# 预览模式（菜单 / 尾奏接管）
-MSG_PREVIEW_MODE_POINT = "菜单：预览音乐 {song_id} 预览点模式（从 {seconds}s 播到曲尾）"
-MSG_PREVIEW_MODE_LOOP = "菜单：预览音乐 {song_id} 循环模式（整曲循环）"
-MSG_PREVIEW_MODE_OUTRO = "菜单：预览音乐 {song_id} 尾奏模式（续播未播完的尾奏，播完接整曲循环）"
-MSG_PREVIEW_OUTRO_TO_LOOP = "菜单：尾奏播完，切换为整曲循环"
+# 预览模式(菜单 / 尾奏接管)
+MSG_PREVIEW_MODE_POINT = "Menu: Previewing {song_id} in point mode. From {seconds}s to the end"
+MSG_PREVIEW_MODE_LOOP = "Menu: Previewing {song_id} in loop mode."
+MSG_PREVIEW_MODE_OUTRO = "Menu: Previewing {song_id} in outro mode."
+MSG_PREVIEW_OUTRO_TO_LOOP = "Menu: Outro finished, switching to song loop"
 
 # ---- 关卡 ----
-MSG_LEVEL_START = "关卡：开始 {song_id} 入口={entry} 前奏={intro} 跳过={skip}ms"
-MSG_LEVEL_ENTRY_MENU = "菜单"
+MSG_LEVEL_START = "Level: Starting {song_id} Entry={entry} Intro={intro} Skip={skip}ms"
+MSG_LEVEL_ENTRY_MENU = "Menu"
 MSG_LEVEL_ENTRY_REPLAY = "REPLAY"
-MSG_LEVEL_INTRO_YES = "有（{seconds}s 后首个 key 到判定线）"
-MSG_LEVEL_INTRO_NO = "无"
-MSG_INTRO_START = "关卡：进入前奏，倒计时 {seconds}s"
-MSG_INTRO_END = "关卡：前奏结束，首个 key 到达判定线"
-MSG_BREAK_START = "关卡：进入中场休息，时长 {seconds}s"
-MSG_BREAK_END = "关卡：中场休息结束"
-MSG_JUDGE_HEAD = "关卡：判定 短键 车道{lane} {result} 延迟 {delta}ms {cause}"
-MSG_JUDGE_HEAD_LONG = "关卡：判定 长键头 车道{lane} {result} 延迟 {delta}ms {cause}"
-MSG_JUDGE_TAIL = "关卡：判定 长键尾 车道{lane} {result} 延迟 {delta}ms {cause}"
+MSG_LEVEL_INTRO_YES = "{seconds}s to first key"
+MSG_LEVEL_INTRO_NO = "None"
+MSG_INTRO_START = "Level: Intro {seconds}s"
+MSG_INTRO_END = "Level: Intro finished"
+MSG_BREAK_START = "Level: Halftime break {seconds}s"
+MSG_BREAK_END = "Level: Halftime break finished"
+MSG_JUDGE_HEAD = "Level: Judging: Short K{lane} {result} {delta}ms {cause}"
+MSG_JUDGE_HEAD_LONG = "Level: Judging: LongH K{lane} {result} {delta}ms {cause}"
+MSG_JUDGE_TAIL = "Level: Judging: LongT K{lane} {result} {delta}ms {cause}"
 CAUSE_LABELS = {
-    "early": "（Early 按早了）",
-    "late": "（Late 按晚了）",
-    "ok": "（OK 正好）",
-    "miss": "（错过，无输入）",
+    "early": "Early",
+    "late": "Late",
+    "ok": "OK",
+    "miss": "Miss",
 }
-MSG_LEVEL_END_FAIL = "关卡：结束原因=血条归零（音乐立即停止）"
-MSG_LEVEL_END_CHART = "关卡：结束原因=谱面完成（尾奏继续播放 {seconds}s 后进结算）"
-MSG_PAUSE_ENTER = "关卡：进入暂停（K5 长按，游戏时钟冻结）"
-MSG_PAUSE_CHOICE_CONTINUE = "关卡：暂停选择=继续游戏"
-MSG_PAUSE_CHOICE_REPLAY = "关卡：暂停选择=重玩（跳过前奏）"
-MSG_PAUSE_CHOICE_MENU = "关卡：暂停选择=退出到菜单（音乐续播为预览）"
-MSG_OUTRO_TAKEOVER = "关卡：尾奏 {seconds}s，跨结算门续播"
-MSG_RESULT_RETURN_MENU = "结算：K5 返回菜单（尾奏未播完，预览接管续播）"
+
+MSG_LEVEL_END_FAIL = "Level: Level failed"
+MSG_LEVEL_END_CHART = "Level: Level success. Outro {seconds}s"
+MSG_PAUSE_ENTER = "Level: Level Pause"
+MSG_PAUSE_CHOICE_CONTINUE = "Level: Pause: Continue game"
+MSG_PAUSE_CHOICE_REPLAY = "Level: Pause: Replay"
+MSG_PAUSE_CHOICE_MENU = "Level: Pause: Exit to menu"
+MSG_OUTRO_TAKEOVER = "Level: Outro {seconds}s"
+MSG_RESULT_RETURN_MENU = "Results: K5 to exit"
 
 # ---- 结束展示 ----
-MSG_RESULT_PASS = "结算：通关成功 {song_id} 得分={score} 状态={status} 评价={grade}"
-MSG_RESULT_FAIL = "结算：通关失败 {song_id} 得分={score} 状态={status} 评价={grade}"
-MSG_RESULT_DETAIL = "结算：PURE={pure} FAR={far} LOST={lost} 最大连击={combo} 精度={accuracy}% 终血量={health}"
+MSG_RESULT_PASS = "Results: Success {song_id} Score={score} Status={status} Grade={grade}"
+MSG_RESULT_FAIL = "Results: Failed {song_id} Score={score} Status={status} Grade={grade}"
+MSG_RESULT_DETAIL = "Results: PURE={pure} FAR={far} LOST={lost} Max Combo={combo} Accuracy={accuracy}% Final Health={health}"
 
 # ---- 退出确认 ----
-MSG_EXIT_ENTER = "退出确认：进入确认界面（开门后 1s 内按键无效）"
-MSG_EXIT_ARMED = "退出确认：可以操作了（K1~K4 返回，K5 确认退出）"
-MSG_EXIT_RETURN = "退出确认：K1~K4 返回游戏"
-MSG_EXIT_SHUTDOWN = "退出确认：K5 确认退出，关门后结束程序"
+MSG_EXIT_ENTER = "Exit Confirmation: Confirm exit?"
+MSG_EXIT_ARMED = "Exit Confirmation: Keys enabled. K1~K4 to return, K5 to confirm exit"
+MSG_EXIT_RETURN = "Exit Confirmation: Return to game"
+MSG_EXIT_SHUTDOWN = "Exit Confirmation: Exit"
 
 
-# ===================== 函数（不改文案与级别，只填参数） =====================
+# ===================== 函数(不改文案与级别，只填参数) =====================
 
 def log_load_begin() -> None:
     _emit("load_begin", MSG_LOAD_BEGIN)

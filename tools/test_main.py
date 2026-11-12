@@ -38,10 +38,10 @@ from hardware.fpga_link import SpiFpgaLink  # noqa: E402
 from storage.grade_store import GradeStore  # noqa: E402
 
 PLAY_MODES = {
-    "A": "全 PURE 自动演奏",
-    "B": "模拟人（随机偏移）",
-    "C": "真实按键·不死",
-    "NONE": "真实按键·会死",
+    "A": "AutoPlay",
+    "B": "Simulated Player",
+    "C": "No Death",
+    "NONE": "Normal",
 }
 JITTER_MS = {"A": 0, "B": 80, "C": 0, "NONE": 0}
 
@@ -70,7 +70,7 @@ def parse_args(argv):
 def main(argv) -> int:
     play_mode, silence, score_silence, menu_silence = parse_args(argv)
     if play_mode not in PLAY_MODES:
-        print(f"未知 -play 模式 {play_mode}（支持 A/B/C/NONE）")
+        print(f"Unknown -play mode {play_mode}. A/B/C/NONE")
         return 2
 
     fpga = SpiFpgaLink()
@@ -89,11 +89,11 @@ def main(argv) -> int:
     if score_silence:
         rt.result_music.mute = True
 
-    mode = PLAY_MODES[play_mode] + ("（关卡静音）" if silence else "")
-    print(f"启动：{mode}"
-          + ("（标题/菜单静音）" if menu_silence else "")
-          + ("（结算静音）" if score_silence else ""))
-    print("标题任意键 → 菜单；K1 上 / K4 下 / K2·K3 确认 / K5 按住 200ms 退出")
+    mode = PLAY_MODES[play_mode] + ("Level silence" if silence else "")
+    print(f"Starting: {mode}"
+          + (" Title and Menu silence" if menu_silence else "")
+          + (" Result silence" if score_silence else ""))
+    print("Press any key on title screen to enter menu; K1 up / K4 down / K2·K3 confirm / K5 hold for 200ms to exit")
 
     rt.boot()
 
@@ -102,11 +102,11 @@ def main(argv) -> int:
             rt.step(int(time.monotonic() * 1000))
             time.sleep(0.005)
     except KeyboardInterrupt:
-        print("\n已退出")
+        print("\nExiting...")
     finally:
         rt.close()
 
-    print("结束")
+    print("Done")
     return 0
 
 

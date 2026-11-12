@@ -46,10 +46,10 @@ from hardware.fpga_link import SpiFpgaLink  # noqa: E402
 from storage.grade_store import GradeStore  # noqa: E402
 
 PLAY_MODES = {
-    "A": "全 PURE 自动演奏",
-    "B": "模拟人（随机偏移）",
-    "C": "真实按键·不死",
-    "NONE": "真实按键·会死",
+    "A": "AutoPlay",
+    "B": "Sumulated Player",
+    "C": "No Dead",
+    "NONE": "Normal",
 }
 JITTER_MS = {"A": 0, "B": 80, "C": 0, "NONE": 0}
 
@@ -79,23 +79,23 @@ def main(argv=None) -> int:
     play_mode, silence, score_silence, menu_silence = parse_args(
         argv if argv is not None else sys.argv[1:])
     if play_mode not in PLAY_MODES:
-        log.error("未知 -play 模式 %s（支持 A/B/C/NONE）", play_mode)
+        log.error("Unknown -play mode %s. A/B/C/NONE", play_mode)
         return 2
 
-    mode = PLAY_MODES[play_mode] + ("（关卡静音）" if silence else "")
-    log.info("启动 RaspBeat：%s%s%s", mode,
-             "（标题/菜单静音）" if menu_silence else "",
-             "（结算静音）" if score_silence else "")
+    mode = PLAY_MODES[play_mode] + ("Level silence" if silence else "")
+    log.info("Start RaspBeat: %s%s%s", mode,
+             "Title and Menu silence" if menu_silence else "",
+             "Score silence" if score_silence else "")
 
     try:
         game_log.log_hw_init("FPGA")
         fpga = SpiFpgaLink()
-        game_log.log_hw_init("屏幕（I2C）")
+        game_log.log_hw_init("Display (I2C)")
         display = I2cDisplay()
         display.init()
-        game_log.log_hw_init_ok("FPGA / 屏幕")
+        game_log.log_hw_init_ok("FPGA / Display")
     except Exception as exc:  # noqa: BLE001
-        log.error("硬件初始化失败: %s", exc)
+        log.error("Hardware Error: %s", exc)
         return 1
 
     rt = Runtime(
@@ -118,13 +118,13 @@ def main(argv=None) -> int:
             time.sleep(0.005)
             if len(rt.load_errors) > reported_errors:
                 for err in rt.load_errors[reported_errors:]:
-                    log.error("加载错误: %s", err)
+                    log.error("Loading Error: %s", err)
                 reported_errors = len(rt.load_errors)
     except KeyboardInterrupt:
-        log.info("收到 Ctrl+C，退出")
+        log.info("Ctrl+C, Exiting")
     finally:
         rt.close()
-    log.info("程序结束")
+    log.info("Program finished")
     return 0
 
 

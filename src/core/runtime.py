@@ -344,24 +344,24 @@ class Runtime:
             fpga_ok = self.fpga.ping()
             game_log.log_load_fpga(fpga_ok)
             if not fpga_ok:
-                self.load_errors.append("FPGA PING 失败")
+                self.load_errors.append("FPGA PING Failed")
             self._set_load(0.15)
-            game_log.log_load_stage("FPGA 自检", 15)
+            game_log.log_load_stage("FPGA Self-Test", 15)
             # 2) 蜂鸣器自检 5%
             self._set_load(0.20)
-            game_log.log_load_stage("蜂鸣器自检", 20)
+            game_log.log_load_stage("Buzzer Self-Test", 20)
             # 3) grade.json 10%
             grade_err = ""
             try:
                 self.grade_store.load()
             except OSError as exc:
                 grade_err = str(exc)
-                self.load_errors.append(f"grade.json 读取失败: {exc}")
+                self.load_errors.append(f"grade.json load failed: {exc}")
             game_log.log_load_grade(not grade_err, grade_err)
             self._set_load(0.30)
-            game_log.log_load_stage("成绩记录读取", 30)
+            game_log.log_load_stage("Grade Load", 30)
             # 4) 歌曲目录 + 预览计划 70%（后台线程）
-            game_log.log_load_stage("歌曲目录与预览计划（后台）", 30)
+            game_log.log_load_stage("Song list and Preview Plans", 30)
             self._loader = CatalogLoader()
             self._loader.start()
             self._load_stage = "songs"
@@ -375,14 +375,14 @@ class Runtime:
             self._set_load(0.30 + 0.70 * loader.progress)
             if loader.done:
                 if loader.error is not None:
-                    self.load_errors.append(f"歌曲加载失败: {loader.error}")
+                    self.load_errors.append(f"Song loading failed: {loader.error}")
                 self.catalog = loader.catalog
                 self.preview.plans = loader.plans  # type: ignore[assignment]
                 self.load_errors.extend(str(e) for e in self.catalog.errors if e.fatal)
                 if not self.catalog.packages:
-                    self.load_errors.append("无有效歌曲，启动失败")
+                    self.load_errors.append("No valid songs available. Failed")
                 game_log.log_load_done(len(self.catalog.packages))
-                game_log.log_load_stage("全部加载", 100)
+                game_log.log_load_stage("All Loaded", 100)
                 self._set_load(1.0)
                 self._load_stage = "hold"
                 self._load_hold_until_ms = now_ms + CONFIG.TIMING.LOADING_HOLD_MS
@@ -412,7 +412,7 @@ class Runtime:
             return
         pkg = self.catalog.get(song_id)
         if pkg is None:
-            self.load_errors.append(f"歌曲 {song_id} 无效")
+            self.load_errors.append(f"Song {song_id} is invalid")
             self._transition_now(State.SONG_SELECT, {"return_to": self._return_song_id or RANDOM_ENTRY})
             return
         self._current_song_id = song_id
@@ -452,7 +452,7 @@ class Runtime:
             self.grade_store.record(result)
             self.grade_store.save()
         except OSError as exc:
-            self.load_errors.append(f"grade.json 写入失败: {exc}")
+            self.load_errors.append(f"grade.json write failed: {exc}")
         self._result_shot_pending = True   # 截图延后到门全开后
         game_log.log_result(result)
         # 音乐移交：正常结束保留音乐流（尾奏继续），失败时流已停止
@@ -509,7 +509,7 @@ class Runtime:
                         game_log.log_result_shot(path)
             except OSError as exc:
                 game_log.log_result_shot_fail(str(exc))
-                self.load_errors.append(f"截图保存失败: {exc}")
+                self.load_errors.append(f"Screenshot save failed: {exc}")
         if self.display is not None:
             self.display.write(self.fb)
 

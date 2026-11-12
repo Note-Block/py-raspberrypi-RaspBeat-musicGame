@@ -40,7 +40,7 @@ def load_song(song_id: str) -> LoadResult:
     for path, typ in ((midi_path, ErrorType.MIDI), (json_path, ErrorType.JSON), (cover_path, ErrorType.PNG)):
         if not path.exists():
             errors.append(ValidationError(
-                f"{typ.value}_MISSING", typ, f"{path.name} 不存在", path
+                f"{typ.value}_MISSING", typ, f"{path.name} not found", path
             ))
 
     if any(e.fatal for e in errors):
@@ -50,13 +50,13 @@ def load_song(song_id: str) -> LoadResult:
     try:
         metadata = parse_metadata(json_path)
     except Exception as exc:  # noqa: BLE001
-        errors.append(ValidationError("JSON_PARSE", ErrorType.JSON, f"JSON 解析失败: {exc}", json_path))
+        errors.append(ValidationError("JSON_PARSE", ErrorType.JSON, f"JSON parsing failed: {exc}", json_path))
         return LoadResult(song_id=song_id, errors=errors)
 
     try:
         midi_result = parse_midi(midi_path)
     except Exception as exc:  # noqa: BLE001
-        errors.append(ValidationError("MIDI_PARSE", ErrorType.MIDI, f"MIDI 解析失败: {exc}", midi_path))
+        errors.append(ValidationError("MIDI_PARSE", ErrorType.MIDI, f"MIDI parsing failed: {exc}", midi_path))
         return LoadResult(song_id=song_id, errors=errors)
 
     chart_notes = parse_chart(midi_result.chart_notes_raw, midi_result.tempo_map)
