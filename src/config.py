@@ -196,7 +196,7 @@ class _Ui:
     GAME_HEALTH_FILL_100_P2 = (49, 63)
     GAME_GRADE_POS = (2, 55)
     GAME_SCORE_POS = (10, 55)
-    GAME_ACCURACY_POS = (23, 55)     # 准确率（分数右侧隔 1px；分数固定 4 位宽 12px）
+    GAME_ACCURACY_POS = (28, 55)     # 准确率（分数右侧隔 1px；分数固定 4 位宽 12px）
     GAME_COMBO_POS = (2, 49)
     GAME_SONG_TIME_FRAME_POS = (74, 61)      # 歌曲进度条外框（左下角）
     GAME_SONG_TIME_FILL_100_P1 = (80, 62)    # 进度条内部 48×2 实心填充
