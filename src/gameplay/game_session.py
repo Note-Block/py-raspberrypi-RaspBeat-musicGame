@@ -103,6 +103,7 @@ class GameSession:
         self.music = SongStreamPlayer(fpga, mute=mute)
         self.state = self.PREPARE
         self.health_history: List[Tuple[int, int]] = [(0, CONFIG.JUDGE.START_HEALTH)]
+        self.accuracy_history: List[Tuple[int, int]] = [(0, 100)]  # 每秒采样（秒, 准确率%）
         self._last_health_second = 0
         self.judgments: Dict[int, JudgmentDisplay] = {}
         self.note_by_id: Dict[int, ChartNote] = {n.note_id: n for n in self.chart_notes}
@@ -426,6 +427,9 @@ class GameSession:
         if second > self._last_health_second:
             self._last_health_second = second
             self.health_history.append((second, self.health.value))
+            judged = self.judged_count
+            acc = 100 if judged == 0 else int(compute_accuracy(self.pure, judged))
+            self.accuracy_history.append((second, acc))
 
     def _all_resolved(self) -> bool:
         for lane in range(1, 5):
@@ -495,13 +499,18 @@ class GameSession:
         else:
             grade = grade_for_accuracy(compute_accuracy(self.pure, self.judged_count))
         history = list(self.health_history)
-        # 失败(L)结算：生命值必须为 0，曲线终点落在最低（在最后采样点竖直到底）
-        if status.value == "L" and history and history[-1][1] != 0:
-            history.append((history[-1][0], 0))
+        acc_history = list(self.accuracy_history)
+        # 失败(L)结算：生命值/准确率都按 0 记录（曲线落底，准确率在失败时刻瞬间归 0）
+        if status.value == "L":
+            if history and history[-1][1] != 0:
+                history.append((history[-1][0], 0))
+            if acc_history and acc_history[-1][1] != 0:
+                acc_history.append((acc_history[-1][0], 0))
         result = build_result(
             song_id=self.package.song_id, score=score, grade=grade, status=status,
             pure=self.pure, far=self.far, lost=self.lost,
             max_combo=self.combo.max, health_history=tuple(history),
+            accuracy_history=tuple(acc_history),
             completed_at=completed_at,
         )
         self.result = result

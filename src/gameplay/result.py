@@ -28,6 +28,7 @@ def build_result(
     max_combo: int,
     health_history: Tuple[Tuple[int, int], ...],
     completed_at: str,
+    accuracy_history: Tuple[Tuple[int, int], ...] = (),
 ) -> GameResult:
     total = pure + far + lost
     accuracy = compute_accuracy(pure, total)
@@ -42,5 +43,6 @@ def build_result(
         accuracy=accuracy,
         max_combo=max_combo,
         health_history=health_history,
+        accuracy_history=accuracy_history,
         completed_at=completed_at,
     )

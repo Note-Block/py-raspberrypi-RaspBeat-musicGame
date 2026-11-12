@@ -82,7 +82,7 @@ class _Door:
 
 class _Judge:
     """判定 / 成绩参数。"""
-    PURE_WINDOW_MS = 75
+    PURE_WINDOW_MS = 80
     FAR_WINDOW_MS = 200
     TOO_EARLY_IGNORE_MS = 220
 

@@ -240,6 +240,7 @@ class GameResult:
     max_combo: int
     health_history: Tuple[Tuple[int, int], ...]  # (second, health)
     completed_at: str
+    accuracy_history: Tuple[Tuple[int, int], ...] = ()  # (second, accuracy 整数百分比)
 
     @property
     def total_judgments(self) -> int:

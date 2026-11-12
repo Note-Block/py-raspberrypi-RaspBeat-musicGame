@@ -527,3 +527,31 @@ def test_snapshot_accuracy_display_floors():
     assert sess.pure == 1 and sess.lost == 2
     snap = sess.snapshot()
     assert snap.accuracy == 33                   # 1/3 = 33.3 -> 33
+
+
+def test_accuracy_history_sampling_and_fail_drop():
+    """结算曲线数据：每秒采样准确率（向下取整）；失败瞬间归 0。"""
+    notes = [
+        ChartNote(note_id=0, lane=1, type=NoteType.SINGLE, head_time=T(1000)),
+        ChartNote(note_id=1, lane=2, type=NoteType.SINGLE, head_time=T(2000)),
+        ChartNote(note_id=2, lane=3, type=NoteType.SINGLE, head_time=T(3000)),
+    ]
+    sess, fpga, _ = new_session(notes)
+    fpga.advance(1000)
+    fpga.inject_input(Key.K1, InputType.DOWN, game_tick=T(1000))
+    sess.tick()                                  # 1 PURE（第 1 秒采样 100）
+    assert sess.accuracy_history[-1] == (1, 100)
+    fpga.advance(3400)                           # 到 4.4s：K2/K3 超窗自动 LOST
+    sess.tick()
+    assert sess.judged_count == 3 and sess.pure == 1
+    assert sess.accuracy_history[-1] == (4, 33)  # 1/3 = 33.3 -> 33（向下取整）
+
+    # 失败：准确率在失败时刻瞬间归 0
+    sess.health.value = 0
+    result = sess.finish("t")
+    assert result.status is Status.L
+    assert result.accuracy_history[-1] == (4, 0)
+    # 完整结束时曲线数据不为 0 追加点
+    sess.health.value = CONFIG.JUDGE.START_HEALTH
+    ok_result = sess.finish("t2")
+    assert ok_result.accuracy_history[-1][1] == 33

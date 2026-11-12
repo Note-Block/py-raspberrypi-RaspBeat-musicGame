@@ -83,7 +83,7 @@ class ResultScreen(ScreenBase):
             blit(fb, stat, *ui.RESULT_STATUS_POS)
 
         self._render_health_bar(fb, result)
-        self._render_health_chart(fb, result)
+        self._render_accuracy_chart(fb, result)
         self._render_stats(fb, result)
 
     # ---- 辅助 ----
@@ -125,21 +125,28 @@ class ResultScreen(ScreenBase):
         if fill_px > 0:
             fill_rect_checker(fb, x0, y0, x0 + fill_px - 1, y1)
 
-    def _render_health_chart(self, fb: Framebuffer, result) -> None:
+    def _render_accuracy_chart(self, fb: Framebuffer, result) -> None:
+        """结算曲线：准确率随时间变化（0~100%）。
+
+        横轴：完整歌曲时长；纵轴：准确率（底=0，顶=100）。
+        初始 100 最高；完整结束终点延伸到图表右边；
+        失败（L）：准确率在失败时刻瞬间归 0（竖直落底，不延伸到右边）。
+        """
         ui = CONFIG.UI
         x0, y0 = ui.RESULT_HEALTH_CHART_P1
         x1, y1 = ui.RESULT_HEALTH_CHART_P2
-        # 横轴：完整歌曲时长（失败时也按整曲长度映射，而非游玩时长）
         total_sec = self._song_total_sec(result)
+        history = result.accuracy_history or ((0, 100),)
         pts = []
-        for sec, hp in result.health_history:
+        for sec, acc in history:
             x = x0 + (x1 - x0) * sec / total_sec
-            y = y0 + (y1 - y0) * hp / 100.0
+            y = y0 + (y1 - y0) * acc / 100.0
             pts.append((int(round(x)), int(round(y))))
-        # 失败：终点到底边；成功：终点到右边
         if result.status.value == "L":
+            # 失败：终点落底（准确率瞬间归 0）
             pts.append((pts[-1][0], y0))
         else:
+            # 完整结束：终点到右边
             pts.append((x1, pts[-1][1]))
         for a, b in zip(pts, pts[1:]):
             line(fb, a[0], a[1], b[0], b[1], 1)
