@@ -4,12 +4,13 @@
 用法：
     python3 main.py               # 真实按键，血量归零会死（默认 NONE）
     python3 main.py -play A       # 全 PURE 自动演奏
-    python3 main.py -play B       # 模拟人（±80ms 随机偏移）
+    python3 main.py -play B       # 模拟人（±120ms 随机偏移）
+    python3 main.py -play B 80    # 模拟人（随机偏移 = 跟在其后的数字，默认 120）
     python3 main.py -play C       # 真实按键，不死
     python3 main.py -play NONE    # 真实按键，会死（默认）
 
 参数：
-    -play A|B|C|NONE   游玩模式（默认 NONE）
+    -play A|B|C|NONE   游玩模式（默认 NONE；B 后可跟数字指定随机延迟 ms）
     -S                  关卡内静音（不影响标题/菜单/结算音乐）
     -SS                 仅结算界面静音
     -MS                 标题音乐 + 菜单预览音乐静音
@@ -59,6 +60,7 @@ def parse_args(argv):
     score_silence = False
     menu_silence = False
     play_mode = "NONE"
+    jitter_ms = None
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -71,19 +73,25 @@ def parse_args(argv):
         elif a == "-play" and i + 1 < len(argv):
             play_mode = argv[i + 1].upper()
             i += 1
+            # B 后可跟一个数字作为随机延迟（ms），例如 -play B 80
+            if play_mode == "B" and i + 1 < len(argv) and argv[i + 1].isdigit():
+                jitter_ms = int(argv[i + 1])
+                i += 1
         i += 1
-    return play_mode, silence, score_silence, menu_silence
+    if jitter_ms is None:
+        jitter_ms = JITTER_MS.get(play_mode, 0)
+    return play_mode, jitter_ms, silence, score_silence, menu_silence
 
 
 def main(argv=None) -> int:
-    play_mode, silence, score_silence, menu_silence = parse_args(
+    play_mode, jitter_ms, silence, score_silence, menu_silence = parse_args(
         argv if argv is not None else sys.argv[1:])
     if play_mode not in PLAY_MODES:
         log.error("Unknown -play mode %s. A/B/C/NONE", play_mode)
         return 2
-    
+
     if play_mode == "B":
-        PLAY_MODES[play_mode] = f"Simulated Player [+-{JITTER_MS[play_mode]}ms]"
+        PLAY_MODES[play_mode] = f"Simulated Player [+-{jitter_ms}ms]"
     
     mode = PLAY_MODES[play_mode] + (" -Level silence" if silence else "")
     log.info("Start RaspBeat: %s%s%s", mode,
@@ -104,7 +112,7 @@ def main(argv=None) -> int:
     rt = Runtime(
         fpga, display, grade_store=GradeStore(),
         autoplay=play_mode in ("A", "B"),
-        autoplay_jitter_ms=JITTER_MS[play_mode],
+        autoplay_jitter_ms=jitter_ms,
         level_mute=silence,
         invincible=play_mode in ("A", "B", "C"),
         title_menu_mute=menu_silence,
