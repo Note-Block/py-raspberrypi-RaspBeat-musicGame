@@ -194,3 +194,7 @@ vivado*.jou
 vivado*.log
 *.backup.jou
 .hw/
+
+# 论文（含隐私内容，永不入库）
+论文/
+
