@@ -39,7 +39,7 @@ class PygameDisplay(Display):
         pygame.display.init()
         flags = pygame.DOUBLEBUF if CONFIG.SIM.VSYNC else 0
         self._screen = pygame.display.set_mode(self.size, flags)
-        pygame.display.set_caption("RaspBeat · simulate")
+        pygame.display.set_caption("RaspBeat - Simulate: This is just a test, not an actual game.")
 
         self._buf = bytearray(_FB_W * _FB_H)
         self._small = pygame.image.frombuffer(self._buf, (_FB_W, _FB_H), "P")
