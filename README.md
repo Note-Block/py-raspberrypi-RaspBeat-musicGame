@@ -66,6 +66,8 @@ python main.py -simulate -play A    # 桌面：模拟运行 + 自动演奏
 - **显示**：128×64 帧缓冲按 `CONFIG.SIM.SCALE` 放大（默认 8 倍 → 1024×512 窗口），
   只在画面变化时重绘。
 - **声音**：8 声部方波合成（与硬件的 8 路 NCO 对应），按音频事件的 target/duration 起振与停止。
+  采样率与声道数以音频设备**实际**打开的格式为准（会被强制改成 22050 Hz 立体声之类），
+  启动日志里的 `Simulation audio: 22050 Hz, 2 ch` 就是实际值。
 - **输入**：键盘边沿事件在取走时立即打上 game_tick 时间戳；
   主循环间隔 `CONFIG.SIM.POLL_INTERVAL_MS`（默认 2 ms），输入延迟在毫秒级。
 - **时钟**：`time.monotonic()` 驱动，单位与 FPGA 一致（100 μs/tick），

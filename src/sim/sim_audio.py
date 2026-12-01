@@ -9,6 +9,10 @@
 实现要点（延迟与音准）：
 - 每个 MIDI 音高只合成一次并缓存；合成长度为整数个周期，
   因此可以用 loops=-1 无缝循环，长音符也不会因为缓冲结束而断音。
+- 采样率与声道数以 mixer **实际**打开的参数为准（见 get_init()）：
+  ALSA/WASAPI 常把「22050 单声道」强制改成「22050 立体声」，
+  若仍按单声道写缓冲，SDL 会把 N 个样本当成 N/2 个立体声帧播放，
+  时长减半 → 音高整整高一个八度。因此样本必须按实际声道数交织写入。
 - mixer 缓冲取 CONFIG.SIM.AUDIO_BUFFER（默认 256 帧 @22050Hz ≈ 11.6ms），
   这是整条音频链路的量化延迟；AUDIO_COMP_MS 用于把它补偿掉。
 """
@@ -26,19 +30,24 @@ class SquareWaveSynth:
     def __init__(self) -> None:
         self.enabled = False
         self._rate = int(CONFIG.SIM.AUDIO_SAMPLE_RATE)
-        self._channels: List[object] = []
+        self._out_channels = 1               # mixer 实际的声道数（设备可能强制立体声）
+        self._channels: List[object] = []    # pygame.mixer.Channel 列表
         self._cache: Dict[int, object] = {}
         # (target_tick, end_tick, voice_id, midi_note)，按 target_tick 升序
         self._pending: List[Tuple[int, int, int, int]] = []
         self._active: Dict[int, int] = {}     # voice_id -> end_tick
         self._comp = self._resolve_comp()
 
-    @staticmethod
-    def _resolve_comp() -> int:
+    @property
+    def device_info(self) -> Tuple[int, int]:
+        """实际生效的 (采样率, 声道数)。"""
+        return self._rate, self._out_channels
+
+    def _resolve_comp(self) -> int:
         """AUDIO_COMP_MS < 0 表示自动取一个 buffer 的时长作为补偿。"""
         ms = CONFIG.SIM.AUDIO_COMP_MS
         if ms is None or ms < 0:
-            ms = CONFIG.SIM.AUDIO_BUFFER * 1000.0 / max(1, CONFIG.SIM.AUDIO_SAMPLE_RATE)
+            ms = CONFIG.SIM.AUDIO_BUFFER * 1000.0 / max(1, self._rate)
         return ms_to_tick(ms)
 
     # ---- 生命周期 ----
@@ -52,9 +61,18 @@ class SquareWaveSynth:
             pygame.mixer.pre_init(
                 self._rate, -16, 1, int(CONFIG.SIM.AUDIO_BUFFER))
             pygame.mixer.init()
+            # 设备可能不认我们请求的格式：以实际打开的采样率/声道数为准
+            got = pygame.mixer.get_init()
+            if got:
+                if got[0]:
+                    self._rate = int(got[0])
+                self._out_channels = max(1, int(got[2]))
+                if int(got[1]) not in (-16, 16):
+                    raise RuntimeError(f"unsupported mixer format {got[1]}")
             count = max(8, int(CONFIG.SIM.AUDIO_CHANNELS))
             pygame.mixer.set_num_channels(count)
             self._channels = [pygame.mixer.Channel(i) for i in range(count)]
+            self._comp = self._resolve_comp()      # 用实际采样率重算补偿
             self.enabled = True
         except Exception:      # noqa: BLE001  无声卡/无 pygame 时静音运行
             self.enabled = False
@@ -153,13 +171,16 @@ class SquareWaveSynth:
         freq = min(max(freq, 20.0), self._rate / 2.5)      # 超出奈奎斯特就钳位
         period = self._rate / freq                          # 一个周期的采样数（非整数）
         cycles = max(1, int(round(CONFIG.SIM.AUDIO_NOTE_LEN_S * freq)))
-        n = int(round(cycles * period))
+        frames = max(1, int(round(cycles * period)))
 
         amp = int(max(0.0, min(1.0, CONFIG.SIM.AUDIO_VOLUME)) * 32767)
+        out_ch = self._out_channels
         pcm = array.array("h")
         append = pcm.append
-        for i in range(n):
-            append(amp if (i % period) < period * 0.5 else -amp)
+        for i in range(frames):
+            sample = amp if (i % period) < period * 0.5 else -amp
+            for _ in range(out_ch):     # 按实际声道数交织，否则音高会翻倍
+                append(sample)
 
         try:
             sound = pygame.mixer.Sound(buffer=pcm.tobytes())

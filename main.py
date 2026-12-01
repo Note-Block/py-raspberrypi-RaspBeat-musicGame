@@ -116,6 +116,13 @@ def main(argv=None) -> int:
                  CONFIG_LIVE.SIM.KEY_K5)
         from sim.app import create_sim_backend
         fpga, display = create_sim_backend()
+        audio = getattr(fpga, "audio", None)
+        if audio is not None and getattr(audio, "enabled", False):
+            rate, ch = audio.device_info
+            # 设备常把「22050 单声道」改成别的格式，打印实际值便于排查音高问题
+            log.info("Simulation audio: %d Hz, %d ch", rate, ch)
+        else:
+            log.info("Simulation audio: disabled")
     else:
         try:
             game_log.log_hw_init("FPGA")

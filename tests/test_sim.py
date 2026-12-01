@@ -13,9 +13,11 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 pygame = pytest.importorskip("pygame")
 
 import time      # noqa: E402
+import array     # noqa: E402
 
 from config import CONFIG, ms_to_tick      # noqa: E402
 from content.models import Key             # noqa: E402
+from sim.sim_audio import SquareWaveSynth  # noqa: E402
 from sim.sim_fpga import RealtimeFpgaLink, build_keymap   # noqa: E402
 
 
@@ -68,3 +70,27 @@ def test_horizon_without_audio_tracks_game_tick():
     status = link.poll()[1]
     assert status.audio_horizon == status.game_tick
     assert status.audio_depth == 0
+
+
+def test_square_wave_pitch_matches_device_format():
+    """缓冲必须按 mixer 实际声道数交织，否则时长减半、音高高一个八度。"""
+    synth = SquareWaveSynth()
+    synth.init()
+    if not synth.enabled:
+        pytest.skip("no audio device")
+    try:
+        rate, out_ch = synth.device_info
+        sound = synth._sound_for(69)          # A4 = 440 Hz
+        raw = sound.get_raw()
+    finally:
+        synth.close()
+
+    samples = array.array("h")
+    samples.frombytes(raw)
+    frames = len(samples) // out_ch
+    assert abs(frames / rate - CONFIG.SIM.AUDIO_NOTE_LEN_S) < 0.02   # 时长对得上
+
+    left = samples[0::out_ch]
+    flips = sum(1 for i in range(1, len(left)) if (left[i - 1] < 0) != (left[i] < 0))
+    measured = flips / 2.0 / (len(left) / rate)
+    assert abs(measured - 440.0) < 5.0
