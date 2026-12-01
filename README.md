@@ -97,13 +97,26 @@ pytest
 
 ## 运行 FPGA 仿真
 
-依赖 Icarus Verilog（或 Xilinx XSIM）：
+**一键跑全部 9 个测试台（需要已安装 Vivado）：**
 
-```bash
-cd fpga
-iverilog -g2012 -o sim/out.vvp -I src src/top.v ...
-vvp sim/out.vvp
+```powershell
+.\fpga\scripts\run_sim.ps1              # 全部，约 1 分钟，最后打印汇总
+.\fpga\scripts\run_sim.ps1 tb_demo_top  # 只跑全链路演示
 ```
+
+**在 Vivado GUI 里跑（看波形）+ 仿真入门、波形读法、常见报错、论文截图要求，
+见 [fpga/SIMULATION.md](fpga/SIMULATION.md)。**
+
+| 测试台 | 覆盖内容 |
+|---|---|
+| `tb_demo_top` | 全链路 10 步：PING→PREPARE→START→3×AUDIO_NOTE→按键→PAUSE→RESUME→STOP（自检，`SIM PASS`） |
+| `tb_top_pause` | 暂停停声 / 计时冻结 / 恢复复声 / 重玩不卡死 |
+| `tb_top_input` | K1~K5 按下松开 → 10 条 INPUT_EVENT（含 CRC 校验） |
+| `tb_top_audio` | START + AUDIO_NOTE → 蜂鸣器起振 |
+| `tb_input` | 消抖 5 ms + 边沿检测 |
+| `tb_game_timer` / `tb_audio_scheduler` / `tb_nco` / `tb_crc16` | 模块级单元测试 |
+
+> `fpga/src/` 只放设计源；`fpga/tests/legacy/` 是历史调试脚本，不参与一键仿真。
 
 ## 使用 Vivado 生成 bitstream
 

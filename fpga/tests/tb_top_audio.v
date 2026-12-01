@@ -110,6 +110,11 @@ module tb_top_audio;
 
         $display("buzzers = %b, toggle_count = %0d", buzzers, toggle_count);
         $display("game_tick = %0d, running = %b", u_top.game_tick, u_top.game_running);
+        if ((toggle_count > 0) && u_top.game_running)
+            $display("PASS  (Voice1 已起振，toggle=%0d)", toggle_count);
+        else
+            $display("FAILED: 无方波输出或计时器未运行 (toggle=%0d running=%b)",
+                     toggle_count, u_top.game_running);
         $finish;
     end
 
