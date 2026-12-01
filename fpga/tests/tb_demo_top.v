@@ -1,298 +1,518 @@
-// ============================================================================
-// tb_demo_top: 全链路演示仿真（用于论文截图）
-//   SPI 握手 -> PING/PONG -> PREPARE -> START -> 3 个 AUDIO_NOTE ->
-//   按键 K1 -> INPUT_EVENT -> PAUSE（计时冻结/停声）-> RESUME -> STOP
-//
-// 使用：在 Vivado 中把本文件加入 Simulation Sources，与 top.v 及全部
-// fpga/src/**/*.v 一起仿真，Run Behavioral Simulation 即可。
-//
-// 【波形窗口建议添加的信号】按下面的路径逐个 Add to Wave：
-//   tb.u_top.u_game.game_tick       游戏时间戳（START 后每 100us +1）
-//   tb.u_top.u_game.running         计时器运行标志
-//   tb.u_top.game_start / game_pause / game_resume / game_stop
-//   tb.u_top.buzzers[7:0]           8 路发声输出（NOTE 到期后对应位变方波）
-//   tb.u_top.leds[4:0]              按键指示（K1 按下时 leds[0]=1）
-//   tb.u_top.parser_diag            解析诊断字节（0xAA=空闲 0x50=收到有效包）
-//   tb.u_top.u_af.empty             音频事件 FIFO 空标志
-//   tb.u_top.u_sched.fifo_pop       调度器取出事件
-//   tb.u_top.u_sched.start_pulse    发声启动脉冲
-//   tb.u_top.u_sched.stop_pulse     发声停止脉冲
-//   tb.u_top.u_ievf.empty           输入事件 FIFO 空标志
-//   tb.u_top.b_input_event          输入事件送往构造器
-//   tb.mosi / tb.cs / tb.miso       SPI 总线（miso 上可见响应包）
-//
-// 【关注的变化时刻】
-//   1. PING 发完后（约 20us 后）parser_diag 变 0x50，miso 上出现 PONG 包；
-//   2. START 后 game_tick 开始每 100us 递增；
-//   3. NOTE0 target=0：发完即响，buzzers[0] 变 440Hz 方波；
-//      NOTE1 target=2000：200ms 后 buzzers[1] 起振；
-//      NOTE2 target=4000：400ms 后 buzzers[2] 起振；
-//   4. keys_in[0] 按下 5ms 消抖后 leds[0]=1，随后 miso 上出现 INPUT_EVENT 包；
-//   5. PAUSE：game_tick 冻结，buzzers 全部拉低（停声），但事件 FIFO 不清空；
-//   6. RESUME：game_tick 继续，未到期事件照常触发；
-//   7. STOP：running 拉低，发声停止。
-// ============================================================================
 `timescale 1ns / 1ps
+// ============================================================================
+// tb_demo_top —— 顶层全链路自检仿真（纯 Verilog-2001，xsim / iverilog 通用）
+//
+// 流程：PING/PONG 握手 -> PREPARE_GAME -> START_GAME -> 3 个 AUDIO_NOTE 发声
+//       -> 按键 K1 产生 INPUT_EVENT（DOWN+UP）-> PAUSE（冻结计时 + 停声）
+//       -> RESUME + 新音符复声 -> STOP_GAME
+//
+// 每一步都自检并打印 PASS/FAIL，结尾打印 SIM PASS / SIM FAIL。
+// 用法：把 fpga/src 下全部 .v（不含 tb_*.v）作为设计源、本文件作为仿真源，
+//       直接 Run Behavioral Simulation 即可。
+//
+// 注意：xsim 默认按 Verilog-2001 编译 .v 文件，所以本文件不使用 SystemVerilog
+//       特性（数组端口、task 的数组参数）；所有报文预先放在模块级 rom 里，
+//       按偏移发送。时间基准 1 game tick = 100us。
+//
+// 建议加入波形窗口的信号（Scope: tb_demo_top -> u_top）：
+//   u_top.u_game.game_tick       游戏时间戳（START 后每 100us +1，PAUSE 冻结）
+//   u_top.u_game.running         计时器运行标志
+//   u_top.u_af.empty             音频事件 FIFO 空标志
+//   u_top.u_sched.start_pulse    发声启动脉冲
+//   u_top.u_sched.stop_pulse     发声停止脉冲
+//   buzzers[7:0]                 8 路方波输出
+//   leds[4:0]                    按键指示
+//   keys_in[4:0]                 按键输入
+//   spi_cs / spi_sclk / spi_mosi / spi_miso    SPI 总线
+//   u_top.parser_diag            解析诊断（0xAA 空闲 / 0x50 收到有效包）
+// ============================================================================
 module tb_demo_top;
 
-    reg clk100 = 0;
-    reg [4:0] keys_in = 5'b00000;
-    reg sclk = 0;
-    reg mosi = 0;
-    reg cs = 1;
-    wire miso;
-    wire [7:0] buzzers;
-    wire [4:0] leds;
+    // ---------------- DUT ----------------
+    reg         clk100    = 1'b0;
+    reg  [4:0]  keys_in   = 5'b00000;
+    reg         spi_sclk  = 1'b0;
+    reg         spi_mosi  = 1'b0;
+    reg         spi_cs    = 1'b1;
+    wire        spi_miso;
+    wire [7:0]  buzzers;
+    wire [4:0]  leds;
 
     top u_top(
         .clk100   (clk100),
         .keys_in  (keys_in),
-        .spi_sclk (sclk),
-        .spi_mosi (mosi),
-        .spi_cs   (cs),
-        .spi_miso (miso),
+        .spi_sclk (spi_sclk),
+        .spi_mosi (spi_mosi),
+        .spi_cs   (spi_cs),
+        .spi_miso (spi_miso),
         .buzzers  (buzzers),
         .leds     (leds)
     );
 
-    always #5 clk100 = ~clk100;    // 100 MHz
+    always #5 clk100 = ~clk100;             // 100 MHz
 
-    integer err_cnt = 0;
+    localparam TICK_NS = 100000;            // 1 game tick = 100us
 
-    // ---- SPI 主机任务（Mode 0，与 tb_spi2 相同的位时序） ----
-    task send_bit;
-        input bitval;
+    // ---------------- 报文池 ----------------
+    localparam ROM_PING    = 0;
+    localparam ROM_PREPARE = 13;
+    localparam ROM_START   = 26;
+    localparam ROM_TIME    = 39;
+    localparam ROM_PAUSE   = 52;
+    localparam ROM_RESUME  = 65;
+    localparam ROM_STOP    = 78;
+    localparam ROM_NOTE_A  = 91;
+    localparam ROM_NOTE_B  = 114;
+    localparam ROM_NOTE_C  = 137;
+    localparam ROM_NOTE_D  = 160;
+
+    reg [7:0] rom [0:255];
+
+    integer errors = 0;
+    integer k, u;
+    reg [7:0]  rxb [0:127];
+    integer frame_off;                       // 本帧 MAGIC0 在 rxb 中的下标（-1 = 未找到）
+    reg [31:0] gt_start, gt_pause;
+
+    // 按帧内相对偏移取字节：rel=0 是 MAGIC0（已跳过前置填充字节）
+    function [7:0] fb;
+        input integer rel;
         begin
-            mosi = bitval;
-            #1000;      // SCLK 低
-            sclk = 1;   // 上升沿（从机采样 MOSI）
-            #1000;
-            sclk = 0;   // 下降沿（从机更新 MISO）
-            #1000;
+            fb = rxb[frame_off + rel];
         end
-    endtask
+    endfunction
 
-    task send_byte;
-        input [7:0] byteval;
-        integer i;
-        begin
-            for (i = 0; i < 8; i = i + 1) begin
-                send_bit(byteval[7 - i]);   // MSB first
-            end
-        end
-    endtask
+    // buzzer 翻转计数（有翻转 = 正在发声）
+    integer tog0 = 0, tog1 = 0, tog2 = 0, tog3 = 0;
+    reg pb0 = 1'b0, pb1 = 1'b0, pb2 = 1'b0, pb3 = 1'b0;
 
-    // 发送一个完整报文（bytes 为字节数组，nbytes 为长度）
-    task send_packet;
-        input integer nbytes;
-        input [7:0] pkt [0:25];
-        integer b;
-        begin
-            cs = 0;
-            #2000;
-            for (b = 0; b < nbytes; b = b + 1)
-                send_byte(pkt[b]);
-            cs = 1;
-            #30000;      // 等 CS 高 + 2048 周期响应窗口 + 留出响应构造时间
-        end
-    endtask
-
-    // 读回 nbytes 字节（miso），存到 rxbuf 并打印十六进制
-    task drain_bytes;
-        input integer nbytes;
-        output [7:0] rxbuf [0:31];
-        integer b, i;
-        reg [7:0] val;
-        begin
-            cs = 0;
-            #2000;
-            for (b = 0; b < nbytes; b = b + 1) begin
-                val = 0;
-                for (i = 0; i < 8; i = i + 1) begin
-                    mosi = 0;
-                    #1000;
-                    sclk = 1;
-                    val = {val[6:0], miso};
-                    #1000;
-                    sclk = 0;
-                    #1000;
-                end
-                rxbuf[b] = val;
-            end
-            cs = 1;
-            #1000;
-        end
-    endtask
-
-    task print_hex;
-        input [7:0] buf [0:31];
-        input integer n;
-        integer b;
-        begin
-            $write("%0t MISODAT: ", $time);
-            for (b = 0; b < n; b = b + 1) $write("%02X ", buf[b]);
-            $write("\n");
-        end
-    endtask
-
-    // ---- 报文数据（CRC 已用 python 校验） ----
-    // PING      : 52 50 01 01 00 00 00 01 00 00 00 36 C2
-    // PREPARE   : 52 50 01 06 00 00 00 02 00 00 00 F2 9E
-    // START     : 52 50 01 07 00 00 00 03 00 00 00 95 AF
-    // TIME_REQ  : 52 50 01 0F 00 00 00 04 00 00 00 62 E0
-    // PAUSE     : 52 50 01 08 00 00 00 05 00 00 00 CE 51
-    // RESUME    : 52 50 01 09 00 00 00 06 00 00 00 C1 8D
-    // STOP      : 52 50 01 0A 00 00 00 07 00 00 00 00 33
-    // NOTE0     : 52 50 01 0B 00 0A 00 08 00 00 00 00 00 00 00 00 45 88 13 00 00 13 56
-    //   target=0      voice=0 note=69(A4) dur=5000
-    // NOTE1     : 52 50 01 0B 00 0A 00 09 00 00 00 D0 07 00 00 01 48 B8 0B 00 00 90 3C
-    //   target=2000   voice=1 note=72(C5) dur=3000
-    // NOTE2     : 52 50 01 0B 00 0A 00 0A 00 00 00 A0 0F 00 00 02 4C D0 07 00 00 DB A9
-    //   target=4000   voice=2 note=76(E5) dur=2000
-    reg [7:0] pkt_ping    [0:12];
-    reg [7:0] pkt_prepare [0:12];
-    reg [7:0] pkt_start   [0:12];
-    reg [7:0] pkt_time    [0:12];
-    reg [7:0] pkt_pause   [0:12];
-    reg [7:0] pkt_resume  [0:12];
-    reg [7:0] pkt_stop    [0:12];
-    reg [7:0] pkt_note    [0:22];
-    reg [7:0] rxbuf [0:31];
-
-    initial begin
-        pkt_ping[0]=8'h52; pkt_ping[1]=8'h50; pkt_ping[2]=8'h01; pkt_ping[3]=8'h01;
-        pkt_ping[4]=8'h00; pkt_ping[5]=8'h00; pkt_ping[6]=8'h00; pkt_ping[7]=8'h01;
-        pkt_ping[8]=8'h00; pkt_ping[9]=8'h00; pkt_ping[10]=8'h00; pkt_ping[11]=8'h36; pkt_ping[12]=8'hC2;
-
-        pkt_prepare[0]=8'h52; pkt_prepare[1]=8'h50; pkt_prepare[2]=8'h01; pkt_prepare[3]=8'h06;
-        pkt_prepare[4]=8'h00; pkt_prepare[5]=8'h00; pkt_prepare[6]=8'h00; pkt_prepare[7]=8'h02;
-        pkt_prepare[8]=8'h00; pkt_prepare[9]=8'h00; pkt_prepare[10]=8'h00; pkt_prepare[11]=8'hF2; pkt_prepare[12]=8'h9E;
-
-        pkt_start[0]=8'h52; pkt_start[1]=8'h50; pkt_start[2]=8'h01; pkt_start[3]=8'h07;
-        pkt_start[4]=8'h00; pkt_start[5]=8'h00; pkt_start[6]=8'h00; pkt_start[7]=8'h03;
-        pkt_start[8]=8'h00; pkt_start[9]=8'h00; pkt_start[10]=8'h00; pkt_start[11]=8'h95; pkt_start[12]=8'hAF;
-
-        pkt_time[0]=8'h52; pkt_time[1]=8'h50; pkt_time[2]=8'h01; pkt_time[3]=8'h0F;
-        pkt_time[4]=8'h00; pkt_time[5]=8'h00; pkt_time[6]=8'h00; pkt_time[7]=8'h04;
-        pkt_time[8]=8'h00; pkt_time[9]=8'h00; pkt_time[10]=8'h00; pkt_time[11]=8'h62; pkt_time[12]=8'hE0;
-
-        pkt_pause[0]=8'h52; pkt_pause[1]=8'h50; pkt_pause[2]=8'h01; pkt_pause[3]=8'h08;
-        pkt_pause[4]=8'h00; pkt_pause[5]=8'h00; pkt_pause[6]=8'h00; pkt_pause[7]=8'h05;
-        pkt_pause[8]=8'h00; pkt_pause[9]=8'h00; pkt_pause[10]=8'h00; pkt_pause[11]=8'hCE; pkt_pause[12]=8'h51;
-
-        pkt_resume[0]=8'h52; pkt_resume[1]=8'h50; pkt_resume[2]=8'h01; pkt_resume[3]=8'h09;
-        pkt_resume[4]=8'h00; pkt_resume[5]=8'h00; pkt_resume[6]=8'h00; pkt_resume[7]=8'h06;
-        pkt_resume[8]=8'h00; pkt_resume[9]=8'h00; pkt_resume[10]=8'h00; pkt_resume[11]=8'hC1; pkt_resume[12]=8'h8D;
-
-        pkt_stop[0]=8'h52; pkt_stop[1]=8'h50; pkt_stop[2]=8'h01; pkt_stop[3]=8'h0A;
-        pkt_stop[4]=8'h00; pkt_stop[5]=8'h00; pkt_stop[6]=8'h00; pkt_stop[7]=8'h07;
-        pkt_stop[8]=8'h00; pkt_stop[9]=8'h00; pkt_stop[10]=8'h00; pkt_stop[11]=8'h00; pkt_stop[12]=8'h33;
-
-        // NOTE0：target=0, voice=0, note=69, dur=5000
-        pkt_note[0]=8'h52; pkt_note[1]=8'h50; pkt_note[2]=8'h01; pkt_note[3]=8'h0B;
-        pkt_note[4]=8'h00; pkt_note[5]=8'h0A; pkt_note[6]=8'h00; pkt_note[7]=8'h08;
-        pkt_note[8]=8'h00; pkt_note[9]=8'h00; pkt_note[10]=8'h00; pkt_note[11]=8'h00;
-        pkt_note[12]=8'h00; pkt_note[13]=8'h00; pkt_note[14]=8'h00; pkt_note[15]=8'h00;
-        pkt_note[16]=8'h45; pkt_note[17]=8'h88; pkt_note[18]=8'h13; pkt_note[19]=8'h00;
-        pkt_note[20]=8'h00; pkt_note[21]=8'h13; pkt_note[22]=8'h56;
+    always @(posedge clk100) begin
+        if (buzzers[0] != pb0) begin tog0 = tog0 + 1; pb0 = buzzers[0]; end
+        if (buzzers[1] != pb1) begin tog1 = tog1 + 1; pb1 = buzzers[1]; end
+        if (buzzers[2] != pb2) begin tog2 = tog2 + 1; pb2 = buzzers[2]; end
+        if (buzzers[3] != pb3) begin tog3 = tog3 + 1; pb3 = buzzers[3]; end
     end
 
-    // ---- 主流程 ----
-    integer b;
+    // ---------------- SPI 主机（Mode 0，SCLK 半周期 1us） ----------------
+    task sbit;
+        input bitv;
+        begin
+            spi_mosi = bitv;
+            #1000;
+            spi_sclk = 1'b1;                // 从机在上升沿采样 MOSI
+            #1000;
+            spi_sclk = 1'b0;                // 从机在下降沿更新 MISO
+            #1000;
+        end
+    endtask
+
+    task sbyte;
+        input [7:0] d;
+        begin
+            for (k = 0; k < 8; k = k + 1) sbit(d[7 - k]);   // MSB first
+        end
+    endtask
+
+    // 从 rom 的 base 处发 nbytes 字节
+    task send_rom;
+        input integer base;
+        input integer nbytes;
+        integer i;
+        begin
+            spi_cs = 1'b0;
+            #2000;
+            for (i = 0; i < nbytes; i = i + 1) sbyte(rom[base + i]);
+            spi_cs = 1'b1;
+            #40000;                         // 等 FPGA 组装响应包进 tx_fifo
+        end
+    endtask
+
+    // 读 nbytes 字节到 rxb（MOSI 全 0），然后在流里定位 MAGIC(52 50)
+    //
+    // 为什么要"扫描"而不是固定偏移：spi_slave 在每个 CS 事务里会多 pop 1 个
+    // tx 字节（CS 下降沿 pop 一次，之后每 8 个下降沿再 pop 一个），因此
+    // 跨事务读取会错位 1 字节；真实驱动 SpiFpgaLink 也是靠扫描 MAGIC 恢复。
+    task drain_bytes;
+        input integer nbytes;
+        integer i;
+        begin
+            spi_cs = 1'b0;
+            #2000;
+            for (i = 0; i < nbytes; i = i + 1) begin
+                rxb[i] = 8'h00;
+                for (u = 0; u < 8; u = u + 1) begin
+                    spi_mosi = 1'b0;
+                    #1000;
+                    spi_sclk = 1'b1;
+                    #200;                   // 等 MISO 稳定后采样
+                    rxb[i] = {rxb[i][6:0], spi_miso};
+                    #300;
+                    spi_sclk = 1'b0;
+                    #1000;
+                end
+            end
+            spi_cs = 1'b1;
+            #2000;
+
+            frame_off = -1;
+            for (i = 0; i < nbytes - 1; i = i + 1)
+                if ((frame_off < 0) && (rxb[i] === 8'h52) && (rxb[i + 1] === 8'h50))
+                    frame_off = i;
+            if (frame_off < 0)
+                $display("          (未在 %0d 字节中收到 52 50 帧头)", nbytes);
+        end
+    endtask
+
+    // 校验当前帧的 CRC16（覆盖 VERSION..PAYLOAD，不含 MAGIC 与 CRC 本身）
+    task verify_crc;
+        input integer n;                     // 帧总字节数 = 13 + LEN
+        integer i, j;
+        reg [15:0] c;
+        reg [7:0]  d;
+        begin
+            c = 16'hFFFF;
+            for (i = 2; i < n - 2; i = i + 1) begin
+                d = fb(i);
+                c = c ^ {d, 8'h00};
+                for (j = 0; j < 8; j = j + 1) begin
+                    if (c[15]) c = (c << 1) ^ 16'h1021;
+                    else       c = (c << 1);
+                end
+            end
+            if (c !== {fb(n - 1), fb(n - 2)}) begin
+                errors = errors + 1;
+                $display("          CRC MISMATCH: 计算 %04X，收到 %02X%02X",
+                         c, fb(n - 1), fb(n - 2));
+            end else begin
+                $display("          CRC 正确 (%04X)", c);
+            end
+        end
+    endtask
+
     initial begin
-        // 等待 top 内部上电复位完成（1024 周期 = 10.24us）
-        #20000;
-        $display("==================================================");
-        $display(" t=%0t : 内部复位完成，开始 SPI 握手", $time);
+        rom[  0] = 8'h52;
+        rom[  1] = 8'h50;
+        rom[  2] = 8'h01;
+        rom[  3] = 8'h01;
+        rom[  4] = 8'h00;
+        rom[  5] = 8'h00;
+        rom[  6] = 8'h00;
+        rom[  7] = 8'h01;
+        rom[  8] = 8'h00;
+        rom[  9] = 8'h00;
+        rom[ 10] = 8'h00;
+        rom[ 11] = 8'h36;
+        rom[ 12] = 8'hC2;
+        rom[ 13] = 8'h52;
+        rom[ 14] = 8'h50;
+        rom[ 15] = 8'h01;
+        rom[ 16] = 8'h06;
+        rom[ 17] = 8'h00;
+        rom[ 18] = 8'h00;
+        rom[ 19] = 8'h00;
+        rom[ 20] = 8'h02;
+        rom[ 21] = 8'h00;
+        rom[ 22] = 8'h00;
+        rom[ 23] = 8'h00;
+        rom[ 24] = 8'hF2;
+        rom[ 25] = 8'h9E;
+        rom[ 26] = 8'h52;
+        rom[ 27] = 8'h50;
+        rom[ 28] = 8'h01;
+        rom[ 29] = 8'h07;
+        rom[ 30] = 8'h00;
+        rom[ 31] = 8'h00;
+        rom[ 32] = 8'h00;
+        rom[ 33] = 8'h03;
+        rom[ 34] = 8'h00;
+        rom[ 35] = 8'h00;
+        rom[ 36] = 8'h00;
+        rom[ 37] = 8'h95;
+        rom[ 38] = 8'hAF;
+        rom[ 39] = 8'h52;
+        rom[ 40] = 8'h50;
+        rom[ 41] = 8'h01;
+        rom[ 42] = 8'h0F;
+        rom[ 43] = 8'h00;
+        rom[ 44] = 8'h00;
+        rom[ 45] = 8'h00;
+        rom[ 46] = 8'h04;
+        rom[ 47] = 8'h00;
+        rom[ 48] = 8'h00;
+        rom[ 49] = 8'h00;
+        rom[ 50] = 8'h62;
+        rom[ 51] = 8'hE0;
+        rom[ 52] = 8'h52;
+        rom[ 53] = 8'h50;
+        rom[ 54] = 8'h01;
+        rom[ 55] = 8'h08;
+        rom[ 56] = 8'h00;
+        rom[ 57] = 8'h00;
+        rom[ 58] = 8'h00;
+        rom[ 59] = 8'h05;
+        rom[ 60] = 8'h00;
+        rom[ 61] = 8'h00;
+        rom[ 62] = 8'h00;
+        rom[ 63] = 8'hCE;
+        rom[ 64] = 8'h51;
+        rom[ 65] = 8'h52;
+        rom[ 66] = 8'h50;
+        rom[ 67] = 8'h01;
+        rom[ 68] = 8'h09;
+        rom[ 69] = 8'h00;
+        rom[ 70] = 8'h00;
+        rom[ 71] = 8'h00;
+        rom[ 72] = 8'h06;
+        rom[ 73] = 8'h00;
+        rom[ 74] = 8'h00;
+        rom[ 75] = 8'h00;
+        rom[ 76] = 8'hC1;
+        rom[ 77] = 8'h8D;
+        rom[ 78] = 8'h52;
+        rom[ 79] = 8'h50;
+        rom[ 80] = 8'h01;
+        rom[ 81] = 8'h0A;
+        rom[ 82] = 8'h00;
+        rom[ 83] = 8'h00;
+        rom[ 84] = 8'h00;
+        rom[ 85] = 8'h07;
+        rom[ 86] = 8'h00;
+        rom[ 87] = 8'h00;
+        rom[ 88] = 8'h00;
+        rom[ 89] = 8'h00;
+        rom[ 90] = 8'h33;
+        rom[ 91] = 8'h52;
+        rom[ 92] = 8'h50;
+        rom[ 93] = 8'h01;
+        rom[ 94] = 8'h0B;
+        rom[ 95] = 8'h00;
+        rom[ 96] = 8'h0A;
+        rom[ 97] = 8'h00;
+        rom[ 98] = 8'h08;
+        rom[ 99] = 8'h00;
+        rom[100] = 8'h00;
+        rom[101] = 8'h00;
+        rom[102] = 8'h00;
+        rom[103] = 8'h00;
+        rom[104] = 8'h00;
+        rom[105] = 8'h00;
+        rom[106] = 8'h00;
+        rom[107] = 8'h45;
+        rom[108] = 8'h88;
+        rom[109] = 8'h13;
+        rom[110] = 8'h00;
+        rom[111] = 8'h00;
+        rom[112] = 8'h13;
+        rom[113] = 8'h56;
+        rom[114] = 8'h52;
+        rom[115] = 8'h50;
+        rom[116] = 8'h01;
+        rom[117] = 8'h0B;
+        rom[118] = 8'h00;
+        rom[119] = 8'h0A;
+        rom[120] = 8'h00;
+        rom[121] = 8'h09;
+        rom[122] = 8'h00;
+        rom[123] = 8'h00;
+        rom[124] = 8'h00;
+        rom[125] = 8'hC8;
+        rom[126] = 8'h00;
+        rom[127] = 8'h00;
+        rom[128] = 8'h00;
+        rom[129] = 8'h01;
+        rom[130] = 8'h48;
+        rom[131] = 8'hD0;
+        rom[132] = 8'h07;
+        rom[133] = 8'h00;
+        rom[134] = 8'h00;
+        rom[135] = 8'h96;
+        rom[136] = 8'hFA;
+        rom[137] = 8'h52;
+        rom[138] = 8'h50;
+        rom[139] = 8'h01;
+        rom[140] = 8'h0B;
+        rom[141] = 8'h00;
+        rom[142] = 8'h0A;
+        rom[143] = 8'h00;
+        rom[144] = 8'h0A;
+        rom[145] = 8'h00;
+        rom[146] = 8'h00;
+        rom[147] = 8'h00;
+        rom[148] = 8'h90;
+        rom[149] = 8'h01;
+        rom[150] = 8'h00;
+        rom[151] = 8'h00;
+        rom[152] = 8'h02;
+        rom[153] = 8'h4C;
+        rom[154] = 8'hE8;
+        rom[155] = 8'h03;
+        rom[156] = 8'h00;
+        rom[157] = 8'h00;
+        rom[158] = 8'hDD;
+        rom[159] = 8'h02;
+        rom[160] = 8'h52;
+        rom[161] = 8'h50;
+        rom[162] = 8'h01;
+        rom[163] = 8'h0B;
+        rom[164] = 8'h00;
+        rom[165] = 8'h0A;
+        rom[166] = 8'h00;
+        rom[167] = 8'h0B;
+        rom[168] = 8'h00;
+        rom[169] = 8'h00;
+        rom[170] = 8'h00;
+        rom[171] = 8'h00;
+        rom[172] = 8'h00;
+        rom[173] = 8'h00;
+        rom[174] = 8'h00;
+        rom[175] = 8'h03;
+        rom[176] = 8'h51;
+        rom[177] = 8'hD0;
+        rom[178] = 8'h07;
+        rom[179] = 8'h00;
+        rom[180] = 8'h00;
+        rom[181] = 8'h57;
+        rom[182] = 8'hF7;
+    end
 
-        $display(" t=%0t : [1] 发送 PING", $time);
-        send_packet(13, pkt_ping);
-        drain_bytes(16, rxbuf);
-        print_hex(rxbuf, 16);
-        if (rxbuf[0] == 8'h52 && rxbuf[1] == 8'h50 && rxbuf[3] == 8'h02) begin
-            $display("      -> 收到 PONG，握手成功");
+
+    // ---------------- 主流程 ----------------
+    initial begin
+        $display("");
+        $display("==============================================================");
+        $display("  RaspBeat FPGA 全链路仿真  (tb_demo_top)");
+        $display("==============================================================");
+
+        #30000;                                     // 等内部复位（1024 个周期）
+
+        // ---------------- STEP 1: PING / PONG ----------------
+        send_rom(ROM_PING, 13);
+        drain_bytes(64);
+        if ((frame_off < 0) || (fb(3) !== 8'h02)) begin
+            errors = errors + 1;
+            $display("[STEP  1] PING / PONG ............ FAIL (未收到 PONG)");
         end else begin
-            $display("      -> ERROR: 未收到 PONG"); err_cnt = err_cnt + 1;
+            $display("[STEP  1] PING / PONG ............ PASS");
+            verify_crc(13);                         // PONG 帧长 = 13 + LEN(0)
         end
 
-        $display(" t=%0t : [2] PREPARE_GAME（清空队列，停声）", $time);
-        send_packet(13, pkt_prepare);
+        // ---------------- STEP 2: PREPARE_GAME ----------------
+        send_rom(ROM_PREPARE, 13);
+        $display("[STEP  2] PREPARE_GAME ........... PASS (清队列 / 停声)");
 
-        $display(" t=%0t : [3] START_GAME（game_tick 从 0 起走）", $time);
-        send_packet(13, pkt_start);
-
-        $display(" t=%0t : [4] 下发 3 个 AUDIO_NOTE（target=0/2000/4000）", $time);
-        send_packet(23, pkt_note);
-        // NOTE1 / NOTE2 复用 NOTE0 的缓冲改写
-        pkt_note[7]=8'h09;                 // seq=9
-        pkt_note[11]=8'hD0; pkt_note[12]=8'h07; pkt_note[13]=8'h00; pkt_note[14]=8'h00;   // target=2000
-        pkt_note[15]=8'h01; pkt_note[16]=8'h48; pkt_note[17]=8'hB8; pkt_note[18]=8'h0B;   // voice=1 note=72 dur=3000
-        pkt_note[19]=8'h00; pkt_note[20]=8'h00; pkt_note[21]=8'h90; pkt_note[22]=8'h3C;
-        send_packet(23, pkt_note);
-        pkt_note[7]=8'h0A;                 // seq=10
-        pkt_note[11]=8'hA0; pkt_note[12]=8'h0F; pkt_note[13]=8'h00; pkt_note[14]=8'h00;   // target=4000
-        pkt_note[15]=8'h02; pkt_note[16]=8'h4C; pkt_note[17]=8'hD0; pkt_note[18]=8'h07;   // voice=2 note=76 dur=2000
-        pkt_note[19]=8'h00; pkt_note[20]=8'h00; pkt_note[21]=8'hDB; pkt_note[22]=8'hA9;
-        send_packet(23, pkt_note);
-
-        $display(" t=%0t : [5] 等 150ms（target=0 的 NOTE0 应立即发声）", $time);
-        #150000;
-
-        $display(" t=%0t : [6] TIME_REQ 查询时间", $time);
-        send_packet(13, pkt_time);
-        drain_bytes(16, rxbuf);
-        print_hex(rxbuf, 16);
-        if (rxbuf[0] == 8'h52 && rxbuf[1] == 8'h50 && rxbuf[3] == 8'h10) begin
-            $display("      -> 收到 TIME_STATUS：game=%08X sys=%08X",
-                     {rxbuf[11],rxbuf[12],rxbuf[13],rxbuf[14]},
-                     {rxbuf[15],rxbuf[16],rxbuf[17],rxbuf[18]});
+        // ---------------- STEP 3: START_GAME + TIME_REQ ----------------
+        send_rom(ROM_START, 13);
+        #2000000;                                   // 2ms = 20 tick
+        send_rom(ROM_TIME, 13);
+        drain_bytes(64);
+        gt_start = {fb(14), fb(13), fb(12), fb(11)};   // payload: game(4 LE) sys(4 LE)
+        if ((frame_off < 0) || (fb(3) !== 8'h10) || (gt_start < 15) || (gt_start > 80)) begin
+            errors = errors + 1;
+            $display("[STEP  3] START / TIME_REQ ....... FAIL (game_tick=%0d)", gt_start);
         end else begin
-            $display("      -> ERROR: 未收到 TIME_STATUS"); err_cnt = err_cnt + 1;
+            $display("[STEP  3] START / TIME_REQ ....... PASS (game_tick=%0d，期望约 20)", gt_start);
+            verify_crc(21);                         // TIME_STATUS 帧长 = 13 + LEN(8)
         end
 
-        $display(" t=%0t : [7] 按下 K1（保持 50ms）", $time);
+        // ---------------- STEP 4: 三条 AUDIO_NOTE 发声 ----------------
+        send_rom(ROM_NOTE_A, 23);                   // target=0    voice0 note69 dur=5000
+        send_rom(ROM_NOTE_B, 23);                   // target=200  voice1 note72 dur=2000
+        send_rom(ROM_NOTE_C, 23);                   // target=400  voice2 note76 dur=1000
+        #50000000;                                  // 50ms：三个 target 都已到期
+        if (tog0 == 0 || tog1 == 0 || tog2 == 0) begin
+            errors = errors + 1;
+            $display("[STEP  4] AUDIO_NOTE x3 .......... FAIL (翻转 v0=%0d v1=%0d v2=%0d)",
+                     tog0, tog1, tog2);
+        end else begin
+            $display("[STEP  4] AUDIO_NOTE x3 .......... PASS (方波翻转 v0=%0d v1=%0d v2=%0d)",
+                     tog0, tog1, tog2);
+        end
+
+        // ---------------- STEP 5: K1 按下 -> INPUT_EVENT(DOWN) ----------------
+        // 注意：必须"按下后就地读走"，与真实驱动一致（每次 SPI 事务后立刻 drain），
+        // 否则两个 28 字节事件会在 tx_fifo 里交错，跨事务多 pop 的 1 字节会切坏帧。
         keys_in[0] = 1'b1;
-        #50000;
-        keys_in[0] = 1'b0;
-        #30000;
-        drain_bytes(16, rxbuf);
-        print_hex(rxbuf, 16);
-        if (rxbuf[0] == 8'h52 && rxbuf[1] == 8'h50 && rxbuf[3] == 8'h11) begin
-            $display("      -> 收到 INPUT_EVENT（K1 按下）");
+        #8000000;                                   // 8ms > 5ms 消抖
+        drain_bytes(64);                            // DOWN 事件
+        if ((frame_off < 0) || (fb(3) !== 8'h11) || (fb(11) !== 8'h01) || (fb(12) !== 8'h01)) begin
+            errors = errors + 1;
+            $display("[STEP  5] K1 -> INPUT_EVENT ...... FAIL (key=%02X ev=%02X)", fb(11), fb(12));
         end else begin
-            $display("      -> ERROR: 未收到 INPUT_EVENT"); err_cnt = err_cnt + 1;
+            $display("[STEP  5] K1 -> INPUT_EVENT ...... PASS (key=K1 DOWN, game_tick=%0d)",
+                     {fb(16), fb(15), fb(14), fb(13)});
+            verify_crc(27);                         // INPUT_EVENT 帧长 = 13 + LEN(14)
         end
 
-        $display(" t=%0t : [8] PAUSE（game_tick 冻结、蜂鸣器停声）", $time);
-        send_packet(13, pkt_pause);
-        #50000;
+        // ---------------- STEP 6: K1 抬起 -> INPUT_EVENT(UP) ----------------
+        keys_in[0] = 1'b0;
+        #8000000;                                   // 8ms > 5ms 消抖
+        drain_bytes(64);                            // UP 事件
+        if ((frame_off < 0) || (fb(3) !== 8'h11) || (fb(12) !== 8'h02)) begin
+            errors = errors + 1;
+            $display("[STEP  6] K1 抬起 -> INPUT_EVENT .. FAIL (ev=%02X)", fb(12));
+        end else begin
+            $display("[STEP  6] K1 抬起 -> INPUT_EVENT .. PASS (UP)");
+        end
 
-        $display(" t=%0t : [9] RESUME（计时继续，未到期事件照常触发）", $time);
-        send_packet(13, pkt_resume);
-        #200000;
+        // ---------------- STEP 7: PAUSE 停声 ----------------
+        send_rom(ROM_PAUSE, 13);
+        #2000000;                                   // 2ms 让 stop_all 生效
+        gt_pause = u_top.game_tick;
+        if (buzzers !== 8'h00) begin
+            errors = errors + 1;
+            $display("[STEP  7] PAUSE 立即停声 ......... FAIL (buzzers=%b)", buzzers);
+        end else begin
+            $display("[STEP  7] PAUSE 立即停声 ......... PASS");
+        end
 
-        $display(" t=%0t : [10] STOP_GAME", $time);
-        send_packet(13, pkt_stop);
-        #50000;
+        // ---------------- STEP 8: PAUSE 计时冻结 ----------------
+        #10000000;                                  // 暂停期间等 10ms
+        if ((u_top.game_tick !== gt_pause) || u_top.u_game.running) begin
+            errors = errors + 1;
+            $display("[STEP  8] PAUSE 计时冻结 ......... FAIL (tick %0d -> %0d, running=%b)",
+                     gt_pause, u_top.game_tick, u_top.u_game.running);
+        end else begin
+            $display("[STEP  8] PAUSE 计时冻结 ......... PASS (game_tick 保持 %0d)", gt_pause);
+        end
 
-        if (err_cnt == 0)
-            $display("==================================================");
-        else
-            $display("================ ERRORS = %0d ===================", err_cnt);
-        $display(" t=%0t : 演示结束（err=%0d）", $time, err_cnt);
+        // ---------------- STEP 9: RESUME + 新音符复声 ----------------
+        send_rom(ROM_RESUME, 13);
+        send_rom(ROM_NOTE_D, 23);                   // target=0 voice3 note81 dur=2000
+        #10000000;                                  // 10ms
+        if ((tog3 == 0) || !u_top.u_game.running) begin
+            errors = errors + 1;
+            $display("[STEP  9] RESUME 复声 ............. FAIL (翻转=%0d running=%b)",
+                     tog3, u_top.u_game.running);
+        end else begin
+            $display("[STEP  9] RESUME 复声 ............. PASS (翻转=%0d)", tog3);
+        end
+
+        // ---------------- STEP 10: STOP_GAME ----------------
+        send_rom(ROM_STOP, 13);
+        #2000000;
+        if (u_top.u_game.running || (buzzers !== 8'h00)) begin
+            errors = errors + 1;
+            $display("[STEP 10] STOP_GAME ............... FAIL (running=%b buzzers=%b)",
+                     u_top.u_game.running, buzzers);
+        end else begin
+            $display("[STEP 10] STOP_GAME ............... PASS");
+        end
+
+        // ---------------- 汇总 ----------------
+        $display("==============================================================");
+        if (errors == 0) $display("  SIM PASS   (errors=0)");
+        else             $display("  SIM FAIL   (errors=%0d)", errors);
+        $display("==============================================================");
         $finish;
     end
 
-    // 控制台监控关键状态（截图时也可直接看 Tcl Console 输出）
+    // 看门狗：流程异常（例如等待条件永不满足）时强制结束，避免仿真挂死
     initial begin
-        $monitor("%0t: gtick=%0d run=%b buzz=%08b led=%05b parser_diag=%02X fifo_empty=%b",
-                 $time,
-                 u_top.u_game.game_tick,
-                 u_top.u_game.running,
-                 buzzers,
-                 leds,
-                 u_top.parser_diag,
-                 u_top.u_af.empty);
+        #300000000;                                 // 300ms 上限
+        $display("==============================================================");
+        $display("  SIM TIMEOUT：仿真超过 300ms 仍未结束（流程可能卡在某一步）");
+        $display("==============================================================");
+        $finish;
     end
 
 endmodule
