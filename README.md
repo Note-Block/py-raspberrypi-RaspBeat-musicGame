@@ -31,6 +31,36 @@ Raspberry Pi 侧：SPI0（GPIO8/9/10/11）、I2C1（GPIO2/3）。
 
 > 实际 FPGA 管脚号以 `fpga/constraints/basys3.xdc` 为准，不允许在 Python 中硬编码。
 
+## 参数说明
+
+```
+python main.py [-play A|B|C|NONE [延迟ms]] [-S] [-SS] [-MS]
+```
+
+| 参数 | 取值 | 含义 |
+|------|------|------|
+| `-play` | `NONE`（默认） | 真实按键，血量归零即失败 |
+| `-play` | `A` | 全 PURE 自动演奏（用于验证谱面与音频链路，不会死） |
+| `-play` | `B` | 模拟人手，默认 ±120 ms 随机偏移；不会死 |
+| `-play B 80` | 数字 | 指定 `B` 模式的随机偏移为 ±80 ms（省略则为 120） |
+| `-play` | `C` | 真实按键但不死（调试判定用） |
+| `-S` | — | 关卡内静音（标题/菜单/结算音乐不受影响） |
+| `-SS` | — | 仅结算界面静音 |
+| `-MS` | — | 标题音乐 + 菜单预览音乐静音 |
+
+示例：
+
+```bash
+python main.py                      # 真机：真实按键
+python main.py -play A              # 真机：自动演奏验证
+python main.py -play B 80 -S        # 真机：模拟人手 ±80ms，关卡内静音
+python main.py -play C              # 真机：调试判定
+```
+
+> 无需树莓派与 FPGA 的桌面模拟运行（`python main.py -simulate`，pygame 窗口 +
+> 方波合成 + 键盘）在 `main` 分支提供；本分支（`old`）对应论文所描述的实现版本，
+> 代码与论文保持一致，不包含该功能。
+
 ## 安装 Python 依赖
 
 **Windows 开发机**（纯逻辑/渲染，无需硬件）：
