@@ -8,18 +8,23 @@
     python3 main.py -play B 80    # 模拟人（随机偏移 = 跟在其后的数字，默认 120）
     python3 main.py -play C       # 真实按键，不死
     python3 main.py -play NONE    # 真实按键，会死（默认）
+    python3 main.py -simulate     # 桌面模拟（pygame 窗口 + 方波合成 + 键盘）
 
 参数：
     -play A|B|C|NONE   游玩模式（默认 NONE；B 后可跟数字指定随机延迟 ms）
     -S                  关卡内静音（不影响标题/菜单/结算音乐）
     -SS                 仅结算界面静音
     -MS                 标题音乐 + 菜单预览音乐静音
+    -simulate           桌面模拟运行（无需树莓派/FPGA，需 pygame；
+                        分辨率与键位见 src/config.py 的 _Sim）
 
 操作：
     标题：任意键进入菜单
     菜单：K1 上 / K4 下，K2·K3 确认进入关卡，K5 按住 200ms 退出确认
     退出确认：K5 返回菜单，K1~K4 退出程序
     关卡内：K5 按住暂停
+
+    模拟模式下按键映射默认 K1~K5 = D / F / J / K / Esc（可在 _Sim 中改）。
 
 日志：终端输出 DEBUG 及以上级别（加载/菜单/判定等全过程，见 src/game_log.py，
 格式与颜色见 src/logging_utils.py）。
@@ -42,6 +47,7 @@ log = get_logger("main")
 import game_log  # noqa: E402
 
 from core.runtime import Runtime  # noqa: E402
+from config import CONFIG as CONFIG_LIVE  # noqa: E402
 from hardware.display_i2c import I2cDisplay  # noqa: E402
 from hardware.fpga_link import SpiFpgaLink  # noqa: E402
 from storage.grade_store import GradeStore  # noqa: E402
@@ -84,8 +90,11 @@ def parse_args(argv):
 
 
 def main(argv=None) -> int:
-    play_mode, jitter_ms, silence, score_silence, menu_silence = parse_args(
-        argv if argv is not None else sys.argv[1:])
+    args = list(argv if argv is not None else sys.argv[1:])
+    simulate = "-simulate" in args or "--simulate" in args
+    if simulate:
+        args = [a for a in args if a not in ("-simulate", "--simulate")]
+    play_mode, jitter_ms, silence, score_silence, menu_silence = parse_args(args)
     if play_mode not in PLAY_MODES:
         log.error("Unknown -play mode %s. A/B/C/NONE", play_mode)
         return 2
@@ -98,16 +107,26 @@ def main(argv=None) -> int:
              " -Title and Menu silence" if menu_silence else "",
              " -Score silence" if score_silence else "")
 
-    try:
-        game_log.log_hw_init("FPGA")
-        fpga = SpiFpgaLink()
-        game_log.log_hw_init("Display (I2C)")
-        display = I2cDisplay()
-        display.init()
-        game_log.log_hw_init_ok("FPGA / Display")
-    except Exception as exc:  # noqa: BLE001
-        log.error("Hardware Error: %s", exc)
-        return 1
+    if simulate:
+        # 桌面模拟：pygame 窗口 + 方波合成 + 键盘输入（不影响真机路径）
+        log.info("Simulation mode: display %dx%d, keys K1/K2/K3/K4/K5 = %s/%s/%s/%s/%s",
+                 128 * CONFIG_LIVE.SIM.SCALE, 64 * CONFIG_LIVE.SIM.SCALE,
+                 CONFIG_LIVE.SIM.KEY_K1, CONFIG_LIVE.SIM.KEY_K2,
+                 CONFIG_LIVE.SIM.KEY_K3, CONFIG_LIVE.SIM.KEY_K4,
+                 CONFIG_LIVE.SIM.KEY_K5)
+        from sim.app import create_sim_backend
+        fpga, display = create_sim_backend()
+    else:
+        try:
+            game_log.log_hw_init("FPGA")
+            fpga = SpiFpgaLink()
+            game_log.log_hw_init("Display (I2C)")
+            display = I2cDisplay()
+            display.init()
+            game_log.log_hw_init_ok("FPGA / Display")
+        except Exception as exc:  # noqa: BLE001
+            log.error("Hardware Error: %s", exc)
+            return 1
 
     rt = Runtime(
         fpga, display, grade_store=GradeStore(),
@@ -123,10 +142,11 @@ def main(argv=None) -> int:
 
     rt.boot()
     reported_errors = 0
+    sleep_s = getattr(fpga, "sleep_s", 0.005)
     try:
-        while not rt.shutdown:
+        while not rt.shutdown and not getattr(fpga, "quit_requested", False):
             rt.step(int(time.monotonic() * 1000))
-            time.sleep(0.005)
+            time.sleep(sleep_s)
             if len(rt.load_errors) > reported_errors:
                 for err in rt.load_errors[reported_errors:]:
                     log.error("Loading Error: %s", err)

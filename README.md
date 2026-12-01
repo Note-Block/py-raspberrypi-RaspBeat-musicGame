@@ -31,6 +31,68 @@ Raspberry Pi 侧：SPI0（GPIO8/9/10/11）、I2C1（GPIO2/3）。
 
 > 实际 FPGA 管脚号以 `fpga/constraints/basys3.xdc` 为准，不允许在 Python 中硬编码。
 
+## 参数说明
+
+```
+python main.py [-play A|B|C|NONE [延迟ms]] [-S] [-SS] [-MS] [-simulate]
+```
+
+| 参数 | 取值 | 含义 |
+|------|------|------|
+| `-play` | `NONE`（默认） | 真实按键，血量归零即失败 |
+| `-play` | `A` | 全 PURE 自动演奏（用于验证谱面与音频链路，不会死） |
+| `-play` | `B` | 模拟人手，默认 ±120 ms 随机偏移；不会死 |
+| `-play B 80` | 数字 | 指定 `B` 模式的随机偏移为 ±80 ms（省略则为 120） |
+| `-play` | `C` | 真实按键但不死（调试判定用） |
+| `-S` | — | 关卡内静音（标题/菜单/结算音乐不受影响） |
+| `-SS` | — | 仅结算界面静音 |
+| `-MS` | — | 标题音乐 + 菜单预览音乐静音 |
+| `-simulate` | — | **桌面模拟运行**：不开 FPGA/屏幕，改用 pygame 窗口 + 方波合成 + 键盘（见下节） |
+
+示例：
+
+```bash
+python main.py                      # 真机：真实按键
+python main.py -play A              # 真机：自动演奏验证
+python main.py -play B 80 -S        # 真机：模拟人手 ±80ms，关卡内静音
+python main.py -simulate            # 桌面：模拟运行（Windows / Linux）
+python main.py -simulate -play A    # 桌面：模拟运行 + 自动演奏
+```
+
+## 桌面模拟运行（`-simulate`）
+
+用途：在没有树莓派与 FPGA 的机器上跑完整游戏，便于调试判定、渲染与音乐衔接。
+
+- **显示**：128×64 帧缓冲按 `CONFIG.SIM.SCALE` 放大（默认 8 倍 → 1024×512 窗口），
+  只在画面变化时重绘。
+- **声音**：8 声部方波合成（与硬件的 8 路 NCO 对应），按音频事件的 target/duration 起振与停止。
+- **输入**：键盘边沿事件在取走时立即打上 game_tick 时间戳；
+  主循环间隔 `CONFIG.SIM.POLL_INTERVAL_MS`（默认 2 ms），输入延迟在毫秒级。
+- **时钟**：`time.monotonic()` 驱动，单位与 FPGA 一致（100 μs/tick），
+  暂停/恢复/重玩的语义与固件相同。
+
+实测（Windows / Python 3.13）：主循环约 210~280 Hz（周期 4~5 ms），
+即输入时间戳误差不超过一个轮询周期；Windows 上会自动调用
+`timeBeginPeriod(1)` 提高 `sleep` 精度，否则循环频率会掉到 ~180 Hz。
+若听到的声音比画面略早或略晚，调 `CONFIG.SIM.AUDIO_COMP_MS`
+（正数 = 让音符提前发声，`-1` 表示自动取一个 mixer 缓冲的时长）。
+
+默认键位（可在 `src/config.py` 的 `_Sim` 中修改）：
+
+| 键 | 默认按键 | 说明 |
+|----|----------|------|
+| K1 | `D` | 轨道 1 / 菜单上翻 |
+| K2 | `F` | 轨道 2 / 菜单确认 |
+| K3 | `J` | 轨道 3 / 菜单确认 |
+| K4 | `K` | 轨道 4 / 菜单下翻 |
+| K5 | `Esc` | 长按暂停 / 菜单返回·退出 |
+
+依赖：`pip install -r requirements-sim.txt`（pygame）。未安装或无声卡时自动静音运行，
+画面与判定仍正常。
+
+> 模拟模式只在 `main.py` 的分支里被导入，树莓派运行路径不经过 `src/sim/`，
+> 因此不会影响真机行为。
+
 ## 安装 Python 依赖
 
 **Windows 开发机**（纯逻辑/渲染，无需硬件）：

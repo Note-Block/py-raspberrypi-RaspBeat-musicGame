@@ -320,6 +320,33 @@ class _Paths:
     DOOR_RIGHT = RES_DIR / "gameReady" / "R.png"
 
 
+class _Sim:
+    """桌面模拟（main.py -simulate）参数。真机运行不使用这些值。"""
+
+    # 显示：每个游戏像素放大成 SCALE×SCALE 的真实像素（128×64 -> 1024×512）
+    SCALE = 8
+    VSYNC = False                 # True 时尝试垂直同步（会抬高输入延迟，默认关）
+
+    # 主循环最小间隔（ms）。越小输入延迟越低、CPU 越高；1~2 适合节奏游戏
+    POLL_INTERVAL_MS = 2.0
+
+    # 键位绑定：填 pygame 键名（"d" / "f" / "escape" / "space" / "left" ...）
+    KEY_K1 = "d"
+    KEY_K2 = "f"
+    KEY_K3 = "j"
+    KEY_K4 = "k"
+    KEY_K5 = "escape"
+
+    # 音频：8 声部方波合成
+    AUDIO_ENABLED = True
+    AUDIO_SAMPLE_RATE = 22050     # 采样率（越低延迟越小，但高频音会变差）
+    AUDIO_BUFFER = 256            # mixer 缓冲帧数：256@22050 ≈ 11.6ms（越小延迟越低）
+    AUDIO_CHANNELS = 8            # 同时发声的声部数（与 FPGA 的 8 路一致）
+    AUDIO_VOLUME = 0.12           # 单声部幅度（8 声部叠加约 0.96，避免削波）
+    AUDIO_NOTE_LEN_S = 0.5        # 每个音高预渲染的循环缓冲长度（秒）
+    AUDIO_COMP_MS = -1            # 音频提前量补偿；-1 = 自动取一个 buffer 的时长
+
+
 class Config:
     HARDWARE = _Hardware
     TIMING = _Timing
@@ -330,6 +357,7 @@ class Config:
     FONTS = _Fonts
     PATHS = _Paths
     DOOR = _Door
+    SIM = _Sim
 
 
 CONFIG = Config()
