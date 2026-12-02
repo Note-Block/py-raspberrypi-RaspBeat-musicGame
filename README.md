@@ -104,8 +104,9 @@ pytest
 .\fpga\scripts\run_sim.ps1 tb_demo_top  # 只跑全链路演示
 ```
 
-**在 Vivado GUI 里跑（看波形）+ 仿真入门、波形读法、常见报错、论文截图要求，
-见 [fpga/SIMULATION.md](fpga/SIMULATION.md)。**
+**在 Vivado GUI 里跑（看波形）+ 仿真入门、波形读法、常见报错，
+以及【论文每一张仿真图该 Set as Top 哪个 tb、加哪些波形、截哪一段】，
+见 [fpga/SIMULATION.md](fpga/SIMULATION.md) 第 5 节「论文图表逐图操作卡」。**
 
 | 测试台 | 覆盖内容 |
 |---|---|
