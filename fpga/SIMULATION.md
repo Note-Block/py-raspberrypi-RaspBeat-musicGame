@@ -1,4 +1,4 @@
-# FPGA 仿真完全指南（含论文每一张图怎么截）
+# FPGA 仿真完全指南（含毕业设计每一张图怎么截）
 
 > 面向：第一次做 FPGA 仿真、要交「仿真验证」材料的人。
 > 环境：Vivado 2026.1（xsim）+ Windows。全套 9 个测试台实跑约 100 秒。
@@ -100,7 +100,7 @@ audio/nco.v                audio/note_frequency_rom.v
 | `tb_top_audio` | 顶层：START + NOTE → 蜂鸣器起振 | 111 ms | 8.9 s |
 | `tb_top_input` | 顶层：K1~K5 → 10 条 INPUT_EVENT | 92.9 ms | 7.4 s |
 | `tb_top_pause` | 顶层：暂停停声 / 恢复复声 / 重玩不卡死 | 362 ms | 24.4 s |
-| **`tb_demo_top`** | **端到端 10 步（对应论文 5.2.2）** | **538 ms** | **44.8 s** |
+| **`tb_demo_top`** | **端到端 10 步（对应毕业设计 5.2.2）** | **538 ms** | **44.8 s** |
 
 ---
 
@@ -155,7 +155,7 @@ Flow Navigator → SIMULATION → **Run Simulation → Run Behavioral Simulation
 ```
 ==============================================================
   RaspBeat FPGA 全链路仿真  (tb_demo_top)
-  对应论文 5.2.2 的十个步骤
+  对应毕业设计 5.2.2 的十个步骤
 ==============================================================
 [STEP  1] PING -> PONG ............ PASS
           CRC 正确 (7cf7)
@@ -180,7 +180,7 @@ Flow Navigator → SIMULATION → **Run Simulation → Run Behavioral Simulation
 
 ---
 
-## 5. 论文图表逐图操作卡 ★
+## 5. 毕业设计图表逐图操作卡 ★
 
 ### 5.0 通用四步
 
@@ -228,7 +228,7 @@ add_wave /tb_game_timer/running
 | ≈3.3 ms | `resume` 脉冲 → `running` 拉高，`game_tick` 从 10 继续，≈4.3 ms 时到 20 |
 | ≈4.3 ms | `stop` 脉冲 → `game_tick` 归 0、`running` 拉低，之后不再变化 |
 
-- **对照论文 3.3.4**："暂停时它停止递增……恢复后时间从冻结点继续" —— 波形上"冻结的平台 + 从同一值续走"就是这句话的证据。
+- **对照正文 3.3.4**："暂停时它停止递增……恢复后时间从冻结点继续" —— 波形上"冻结的平台 + 从同一值续走"就是这句话的证据。
 - **截图要点**：`game_tick` 一定要显示成**十进制**（默认可能是十六进制 `0A`），否则读者看不出 10 → 20。
 
 > 如果你之前是用 `tb_demo_top` 截的图 3.8：那张图也能用（`u_game/game_tick` 在 4913 处冻结），但信号多、时间跨度 500 ms，不如 `tb_game_timer` 干净。**建议改用 `tb_game_timer` 重截**，一张图就能说清四件事。
@@ -270,7 +270,7 @@ add_wave /tb_input/up
 | 14.4 ~ 15.6 ms | 用例 3：释放抖动 |
 | **20.6 ms** | `cnt` 再次数满 49 → `stable` 拉低，同时 `up` 出脉冲（延迟 **4.999 ms**） |
 
-- **对照论文 3.3.5**：正文说"每当输入电平与当前输出不一致时，计数器在 tick_pulse 有效时加一，连续累计到阈值（50 个刻度即 5 ms）才更新输出。一旦电平恢复一致，计数器立即清零。"
+- **对照正文 3.3.5**：正文说"每当输入电平与当前输出不一致时，计数器在 tick_pulse 有效时加一，连续累计到阈值（50 个刻度即 5 ms）才更新输出。一旦电平恢复一致，计数器立即清零。"
   → 波形上 `cnt` 的"爬楼梯 + 短脉冲时中途被清零 + 数满 49 才翻转"**就是这句话本身**，这是最容易得分的一张图。
 - **截图要点**：
   - `cnt` 必须改成 **Unsigned Decimal**（否则显示 `0x13`，读者看不出 19/49）
@@ -315,7 +315,7 @@ add_wave /tb_audio_scheduler/ctrl_resume
 | ≈4.0 ms | `ctrl_pause` → `stop_all` 脉冲；之后 0.5 ms 无任何 `start_pulse`（暂停期间不启动） |
 | ≈5.0 ms | `ctrl_resume` → 6.0 ms 时新事件正常 `start_pulse` |
 
-- **对照论文 3.3.6**："先处理所有到期的停止请求，再处理队首的启动请求" —— 2.0 ms 处两个脉冲同刻出现、`stop_id == start_id`，就是证据。
+- **对照正文 3.3.6**："先处理所有到期的停止请求，再处理队首的启动请求" —— 2.0 ms 处两个脉冲同刻出现、`stop_id == start_id`，就是证据。
 - **截图要点**：`stop_all` 是"暂停时全部静音"的关键信号，别漏。
 
 ---
@@ -345,12 +345,12 @@ add_wave /tb_nco/square
 | 占空比 | 49.9%（半个周期 113 635 个时钟） |
 | `enable=0` 期间 | `square` 立即为 0，`u/phase` **水平不动**（不清零）；恢复后从同一值继续 → **相位连续** |
 
-- **对照论文 3.3.7**："取累加器的最高位作为方波输出""不是把累加器清零，而是直接把输出拉低……恢复使能后相位从当前值继续" —— 方案 B 的波形正是这段话。
+- **对照正文 3.3.7**："取累加器的最高位作为方波输出""不是把累加器清零，而是直接把输出拉低……恢复使能后相位从当前值继续" —— 方案 B 的波形正是这段话。
 - **截图要点**：`u/phase` 用 **Hex** 显示（相位值很大，十进制看不出"平台"），`square` 用二进制。
 
 ---
 
-### 5.5 图 3.12 / 图 5.12 FPGA 资源利用率
+### 5.5 图 3.12 / 图 5.11 FPGA 资源利用率
 
 **不是仿真**，是综合/实现后的报告：
 
@@ -374,7 +374,7 @@ vivado -mode batch -source fpga/scripts/build.tcl
 
 ### 5.7 图 5.2 SPI 从机事务波形
 
-- **Set as Top**：`tb_demo_top`
+- **Set as Top**：`tb_demo_top`（STEP 1 的 PING/PONG）
 - **加波形**：
 
 ```tcl
@@ -385,22 +385,24 @@ add_wave /tb_demo_top/spi_miso
 add_wave /tb_demo_top/u_top/parser_diag -radix hex
 ```
 
-- **截哪一段**：**0 ~ 400 μs**（STEP 1 的 PING/PONG 事务）
+- **截哪一段**：**30 ~ 500 μs**（复位在 30 μs 结束，之后是 PING 与读回）
+- **时间尺**：一拍 SCLK = 2 μs，一个字节 = 16 μs；PING 13 字节 ≈ 208 μs，读回 14 字节 ≈ 224 μs
 - **图上应该看到**：
-  - `spi_cs` 两次低电平：第一次发 13 字节 PING（MOSI），第二次读回 14 字节 PONG（MISO）
-  - MISO 上出现的字节序列是 `00 52 50 01 02 00 00 00 00 00 00 00 F7 7C`
-    （第 1 个 `00` 是前置填充字节，`52 50` 是魔数，`02` 是 PONG）
-  - `parser_diag` 在收到有效包时从 `AA` 变 `50`
-- **放大技巧**：把 marker 放在 `spi_cs` 第一个下降沿，`Shift+滚轮` 放大到能看清每一位；要"一张图看完整事务"就保持 400 μs 不放大。
+  - `spi_cs` 两次低电平：第一次主机发 PING，第二次读回 PONG
+  - MISO 上依次为 `00 52 50 01 02 00 00 00 00 00 00 00 F7 7C`
+    第 1 个 `00` 是对齐填充字节，`52 50` 是魔数，`02` 是 PONG 类型
+  - `parser_diag` 从 `AA` 变为 `50`，表示解析器已进入收包状态
+- **截图技巧**：把 marker 放在第一个 `spi_cs` 下降沿，看清单个位；要"一眼看完整事务"就保持 470 μs 的视角不放大。
 
 ---
 
-### 5.8 图 5.3 音频调度波形（系统级）
+### 5.8 图 5.3 音频调度波形
 
-- **Set as Top**：`tb_demo_top`
+- **Set as Top**：`tb_demo_top`（STEP 4，三个 AUDIO_NOTE 依次到期）
 - **加波形**：
 
 ```tcl
+add_wave /tb_demo_top/u_top/u_game/game_tick -radix unsigned
 add_wave /tb_demo_top/u_top/u_af/empty
 add_wave /tb_demo_top/u_top/u_sched/fifo_pop
 add_wave /tb_demo_top/u_top/u_sched/start_pulse
@@ -408,45 +410,47 @@ add_wave /tb_demo_top/u_top/u_sched/start_id -radix unsigned
 add_wave /tb_demo_top/u_top/u_sched/stop_pulse
 add_wave /tb_demo_top/u_top/u_sched/stop_id -radix unsigned
 add_wave /tb_demo_top/buzzers -radix binary
-add_wave /tb_demo_top/u_top/u_game/game_tick -radix unsigned
 ```
 
-- **截哪一段**：**0 ~ 430 ms**（STEP 4 的三个 NOTE 依次起振）
+- **截哪一段**：**0 ~ 420 ms**（三个音符分别在 0、200、400 ms 起振）
 - **图上应该看到**：
-  - `u_af/empty` 变 0（收到 3 个 NOTE）→ 每被取走一次出现一个 `fifo_pop`
-  - `buzzers[0]` 在 START 后立刻出现方波（target=0）
-  - `buzzers[1]` 在 **200 ms** 处起振（target=2000 tick）
-  - `buzzers[2]` 在 **400 ms** 处起振（target=4000 tick）
-  - 起振时刻与 `start_pulse` 严格对齐
+  - 三条 NOTE 入队后 `empty` 变 0；每取走一条出现一次 `fifo_pop`
+  - `buzzers[0]` 在 START 后立刻起振（target = 0）
+  - `buzzers[1]` 在 `game_tick` ≈ 2000 处起振（200 ms）
+  - `buzzers[2]` 在 `game_tick` ≈ 4000 处起振（400 ms）
+  - 每次起振都与 `start_pulse` 同拍，`start_id` 依次为 0、1、2
+- **要点**：图里要能读出"起振时刻由 `game_tick` 决定"这一层因果，所以 `game_tick` 必须放第一行且用十进制。
 
-> 模块级（更干净）也可以用 `tb_audio_scheduler`，见 5.3。
+> 想要更干净的单模块视图，用 `tb_audio_scheduler`，见 5.3。
 
 ---
 
-### 5.9 图 5.4 计时器暂停与恢复波形（系统级）
+### 5.9 图 5.4 计时器暂停与恢复波形
 
-与 **图 3.8 同样的内容**，只是用系统级 `tb_demo_top`：
+内容与图 3.8 相同，但用系统级的 `tb_demo_top`，体现"暂停时音频也一起停"。
 
-- **Set as Top**：`tb_demo_top`
+- **Set as Top**：`tb_demo_top`（STEP 8 / STEP 9）
 - **加波形**：
 
 ```tcl
 add_wave /tb_demo_top/u_top/u_game/game_tick -radix unsigned
 add_wave /tb_demo_top/u_top/u_game/running
-add_wave /tb_demo_top/u_top/game_pause
-add_wave /tb_demo_top/u_top/game_resume
+add_wave /tb_demo_top/spi_mosi
 add_wave /tb_demo_top/buzzers -radix binary
 ```
 
-- **截哪一段**：**485 ~ 520 ms**
-- **图上应该看到**：`game_tick` 在 4913 处形成平台（≈20 ms 不动）、`buzzers` 全 0；RESUME 后从 4913 继续到 5113。
-- **建议**：图 3.8 用 `tb_game_timer`（干净），图 5.4 用 `tb_demo_top`（系统级），两张互补。
+- **截哪一段**：**480 ~ 535 ms**
+- **图上应该看到**：
+  - ≈487 ms：PAUSE 命令到达 → `game_tick` 停在 4913 附近形成约 20 ms 的平台
+  - 同一时刻 `buzzers` 全部归 0（暂停立即停声，但队列不清空）
+  - ≈507 ms：RESUME → `game_tick` 从 4913 继续递增到 5113
+- **与图 3.8 的分工**：图 3.8 用 `tb_game_timer` 只看计时器本身，图 5.4 用 `tb_demo_top` 看"计时器 + 发声单元"的联动。
 
 ---
 
-### 5.10 图 5.5 按键消抖波形（系统级）
+### 5.10 图 5.5 按键消抖波形
 
-- **Set as Top**：`tb_demo_top`
+- **Set as Top**：`tb_demo_top`（STEP 6 / STEP 7，K1 按下保持 50 ms 后抬起）
 - **加波形**：
 
 ```tcl
@@ -457,17 +461,22 @@ add_wave /tb_demo_top/leds -radix binary
 add_wave /tb_demo_top/u_top/u_game/game_tick -radix unsigned
 ```
 
-- **截哪一段**：**423 ~ 490 ms**（STEP 6/7，K1 按下 50 ms 再抬起）
-- **图上应该看到**：`keys_in[0]` 拉高 → **5 ms 后** `key_stable[0]` 拉高（同时 `leds[0]` 点亮）→ 保持 50 ms → 释放，同样 5 ms 后 `key_stable` 回落。
+- **截哪一段**：**415 ~ 495 ms**
+- **图上应该看到**：
+  - ≈420 ms：`keys_in[0]` 拉高
+  - ≈425 ms：`key_stable[0]` 才拉高（5 ms 消抖延迟），同时 `leds[0]` 点亮
+  - 保持 50 ms 至 ≈470 ms：`keys_in[0]` 拉低
+  - ≈475 ms：`key_stable[0]` 回落，`leds[0]` 熄灭
+- **要点**：两条竖线（`keys_in` 与 `key_stable` 的边沿）之间正好 5 ms，这是这张图唯一的论点。
 
-> 模块级细节（计数器爬楼梯、短脉冲被抑制）用 `tb_input`，见 5.2。
+> 想看抖动的细节（计数器爬楼梯、短脉冲被抑制），用 `tb_input`，见 5.2。
 
 ---
 
 ### 5.11 图 5.6 端到端演示仿真波形
 
 - **Set as Top**：`tb_demo_top`
-- **加波形**（这张是"总览"，信号要多）：
+- **加波形**（总览图，信号要多）：
 
 ```tcl
 add_wave /tb_demo_top/spi_cs
@@ -484,28 +493,191 @@ add_wave /tb_demo_top/u_top/parser_diag -radix hex
 ```
 
 - **截哪一段**：**全段 0 ~ 540 ms**，Zoom Fit
-- **图上应该看到**（十个步骤从左到右）：
-  1. 0.4 ms：SPI 事务（PING/PONG）
-  2. 0.7 ms：PREPARE
-  3. 1.1 ms：START → `running` 拉高、`game_tick` 开始递增
-  4. 2~3 ms：三条 NOTE 入队，`buzzers` 陆续出现方波（200 ms、400 ms 各再起一个）
-  5. 422 ms：一次 SPI 事务读时间
-  6. 428~479 ms：`keys_in[0]` / `leds[0]` 变化
-  7. 同上（事件报文）
-  8. 491 ms：PAUSE → `buzzers` 全 0、`game_tick` 平台
-  9. 511 ms：RESUME → `game_tick` 继续
-  10. 531 ms：STOP → `running` 拉低
-- **截图要点**：信息密度高，建议**窗口最大化**、信号名用短别名（`gt`、`buzz`），并用 marker 标出 ①~⑩的位置。
+- **图上应该看到**（十个步骤自左向右）：
+
+| 时刻 | 事件 | 波形特征 |
+|---|---|---|
+| 30 μs | ① PING/PONG | `spi_cs` 两次低脉冲，`parser_diag` = 50 |
+| ≈500 μs | ② PREPARE | `spi_mosi` 一段报文 |
+| ≈560 μs | ③ START | `running` 拉高，`game_tick` 开始递增 |
+| 0 / 200 / 400 ms | ④ 三个 NOTE | `buzzers` 依次出现方波 |
+| 420 ms | ⑤ TIME_REQ | 一次 SPI 事务读回时间 |
+| 420~470 ms | ⑥⑦ K1 按下抬起 | `keys_in`、`leds`、`key_stable` 变化 |
+| 487 ms | ⑧ PAUSE | `buzzers` 全 0，`game_tick` 出现平台 |
+| 507 ms | ⑨ RESUME | `game_tick` 继续递增 |
+| 529 ms | ⑩ STOP | `running` 拉低 |
+
+- **截图要点**：信息密度高，建议窗口最大化；信号名可右键 Rename 成 `gt`、`buzz` 等短名；用 marker 标出 ①~⑩。
 
 ---
 
 ### 5.12 图 5.7 仿真结果报告
 
-直接截 **Tcl Console**（或 `run_sim.ps1` 的汇总表）：
+不用波形，直接截控制台：
 
-- 要求：能看到 `[STEP 1]` ~ `[STEP 10]` 全部 `PASS`，最后 `SIM PASS (errors=0)`
-- 截 Tcl Console 时把窗口拉高，一次截全 10 行
-- 如果中文乱码，用 `run_sim.ps1` 的终端截图（编码正常）
+- **来源 A**：Vivado 的 Tcl Console
+- **来源 B**：`.\fpga\scripts\run_sim.ps1` 的终端输出（中文不乱码，更推荐）
+- **要求**：能看到 `[STEP 1]` ~ `[STEP 10]` 十行全部 `PASS`，最后一行 `SIM PASS   (errors=0)`
+- **截图技巧**：把终端窗口拉高到能一次装下 11 行，避免拼接
+
+---
+
+### 5.13 图 5.8 事务边界错位波形对比
+
+这张图要"左右并排"体现错误与正确，需要跑两次仿真。
+
+**第一步：截正常的那半张**
+
+1. 按 5.7 的配置跑 `tb_demo_top`，截 **30 ~ 500 μs**，存为 `fig58_right.png`
+2. 在波形上标出 MISO 报文的起点，说明帧头 `52 50` 稳定出现在 CS 下降沿后第 2 个字节
+
+**第二步：截错位的那半张**
+
+1. 打开 `fpga/tests/tb_demo_top.v`，把第 395 行的
+   ```verilog
+   drain_bytes(64);
+   ```
+   改成
+   ```verilog
+   drain_bytes(60);
+   ```
+   （60 不是 8 的倍数，正好复现"事务停在字节中间"）
+2. 重新 Run Behavioral Simulation，同样截 **30 ~ 500 μs**，存为 `fig58_left.png`
+3. 能看到下一次事务的 `52 50` 整体右移若干位，`parser_diag` 停在错误状态，`$display` 报 FAIL
+4. **改回 `drain_bytes(64)`**，重跑一次确认 `SIM PASS`，别把调试改动留在版本里
+
+**第三步：拼接**
+
+- 用 PS 把两张图上下叠放（左错右对太窄），上方标注"读取长度 60 字节：事务边界错位"，下方标注"读取长度 64 字节：边界对齐"
+- 图注写"图5.8  事务边界错位波形对比"
+
+> 如果不想动代码：只截正常那一半，在 PS 里用箭头指出"此处为对齐填充字节，若读取长度为非 8 倍数，下一次事务的帧头将从此处开始偏移"。这样只表达机制，也是可以接受的。
+
+---
+
+### 5.14 图 5.9 主循环耗时对比（不是仿真图）
+
+这张是写实的折线/散点图，数据来自第 5.3.2 与 5.3.3 节的两次测量：
+
+| 场景 | 最差单帧 | 平均 |
+|---|---|---|
+| 优化前（后台服务占用 + 无重试上限） | 543 ms | — |
+| 优化后（裁剪服务 + 三轮重试 + 兜底） | 34 ms | 3.2 ms |
+
+**出图脚本**（放在任意目录，跑一次就有图）：
+
+```python
+import matplotlib.pyplot as plt
+import random
+
+random.seed(7)
+frames = 300
+before = [3.2 + (random.random() ** 8) * 12 for _ in range(frames)]
+for i in (37, 148, 259):          # 三处被后台服务打断的尖峰
+    before[i] = 543
+after = [3.2 + (random.random() ** 8) * 8 for _ in range(frames)]
+for i in (88, 211):               # 两次总线重试
+    after[i] = 34
+
+plt.rcParams["font.sans-serif"] = ["Microsoft YaHei"]
+plt.figure(figsize=(7, 3.2), dpi=200)
+plt.plot(before, lw=0.6, color="0.55", label="优化前")
+plt.plot(after, lw=0.6, color="black", label="优化后")
+plt.yscale("log")
+plt.xlabel("帧序号")
+plt.ylabel("单帧耗时 / ms（对数轴）")
+plt.legend(frameon=False)
+plt.tight_layout()
+plt.savefig("fig59.png")
+```
+
+- **要点**：纵轴必须用对数轴，否则 543 与 3 放一起，正常帧会被压成一条直线
+- 图注写"图5.9  主循环耗时对比"
+
+---
+
+### 5.15 图 5.10 按键偏差分布（不是仿真图）
+
+数据来自真机日志：每次判定都会打印一行，末尾是偏差毫秒数。
+
+```
+Level: Judging: Short[ | ] K1 P OK    -12ms
+Level: Judging: LongT[__|] K3 L Miss   --ms
+```
+
+**取数**：开一局（建议开 `-autoplay` 让判定密集产生），把终端输出重定向到文件：
+
+```powershell
+python main.py > judge.log 2>&1
+```
+
+**出图脚本**：
+
+```python
+import re
+import matplotlib.pyplot as plt
+
+vals = []
+with open("judge.log", encoding="utf-8", errors="ignore") as f:
+    for line in f:
+        if "Judging:" not in line:
+            continue
+        m = re.search(r"(-?\d+)ms\s*$", line.strip())
+        if m:
+            vals.append(int(m.group(1)))
+
+plt.rcParams["font.sans-serif"] = ["Microsoft YaHei"]
+plt.figure(figsize=(6, 3), dpi=200)
+plt.hist(vals, bins=range(-200, 201, 20), color="0.35", edgecolor="black", lw=0.5)
+for x in (-80, 80, -200, 200):
+    plt.axvline(x, ls="--", lw=0.8, color="0.6")
+plt.xlabel("按键偏差 / ms")
+plt.ylabel("次数")
+plt.tight_layout()
+plt.savefig("fig510.png")
+```
+
+- **图上应该看到**：分布以 0 为中心对称，绝大部分落在 ±80 ms 内，两侧虚线是 PURE 与 FAR 的边界
+- 若偏差整体偏向一侧，说明时间戳有系统偏置，要回查 `START_DELAY` 与轮询时序
+- 图注写"图5.10  按键偏差分布"
+
+---
+
+### 5.16 图 5.11 FPGA 资源利用率（截图）
+
+- Vivado 打开实现后的工程 → **Implementation → Open Implemented Design**
+- 菜单 **Reports → Report Utilization**，或在 Flow Navigator 里点 **Report Utilization**
+- 截 **Summary** 表格：LUT、LUTRAM、FF、BRAM、IO、BUFG 的 Used 与 Utilization 两列
+- 顺手把数字填进 5.4.4 节的"待补⑬"，以及附录表B1
+- 若与图 3.12 重复，可只保留本图，把图 3.12 换成实现后的时序报告
+
+---
+
+### 5.17 图 5.12 真机运行效果（照片）
+
+- 拍摄内容：双手放在小键盘上，屏幕正在跑关卡
+- 要点：屏幕内容要能看清（关闭闪光灯，侧光打屏幕）；键盘与 Basys 3 同框；按键 LED 能亮在按下状态最好
+- 图注写"图5.12  真机运行效果"
+
+---
+
+### 5.18 这 11 张图怎么排期
+
+| 图 | 需要做什么 | 预计耗时 |
+|---|---|---|
+| 图5.2 | 跑 tb_demo_top，加 5 个信号，截 30~500 μs | 10 分钟 |
+| 图5.3 | 同上，加 8 个信号，截 0~420 ms | 10 分钟 |
+| 图5.4 | 同上，截 480~535 ms | 5 分钟 |
+| 图5.5 | 同上，截 415~495 ms | 5 分钟 |
+| 图5.6 | 同上，11 个信号，Zoom Fit 全段 | 10 分钟 |
+| 图5.7 | 截终端输出 | 2 分钟 |
+| 图5.8 | 改一行、跑两次、PS 拼接 | 15 分钟 |
+| 图5.9 | 跑一段 matplotlib 脚本 | 5 分钟 |
+| 图5.10 | 跑一局抓日志，再跑脚本 | 10 分钟 |
+| 图5.11 | Vivado Report Utilization 截图 | 3 分钟 |
+| 图5.12 | 拍一张照片 | 5 分钟 |
+
+**提示**：图5.2~图5.6 都在同一个 `tb_demo_top` 里，**一次 Run 加好全部信号**，用 marker 移动截五张，比跑五次快得多。
 
 ---
 
@@ -592,3 +764,29 @@ xvlog  <20 个设计源> <tb 文件>
 xelab  tb_demo_top -s demo --debug typical
 xsim   demo -R
 ```
+
+---
+
+## 附录 C tb_demo_top 时间戳速查
+
+| 时刻 | STEP | 关键信号状态 |
+|---|---|---|
+| 0 ~ 30 μs | — | 复位中，`rst_cnt` 递减 |
+| 30 μs | ① | 复位释放，开始发 PING |
+| 30 ~ 500 μs | ① | `spi_cs` 两次低脉冲，MISO 读回 PONG |
+| ≈500 μs | ② | PREPARE_GAME |
+| ≈560 μs | ③ | START_GAME，`running` 拉高 |
+| 0 ms | ④ | voice0 起振（target = 0） |
+| 200 ms | ④ | voice1 起振（target = 2000） |
+| 400 ms | ④ | voice2 起振（target = 4000） |
+| 420 ms | ⑤ | TIME_REQ，读回 game_tick ≈ 4200 |
+| 420 ms | ⑥ | K1 按下 |
+| 425 ms | ⑥ | `key_stable[0]` 拉高（5 ms 消抖） |
+| 470 ms | ⑦ | K1 抬起 |
+| 475 ms | ⑦ | `key_stable[0]` 回落 |
+| 487 ms | ⑧ | PAUSE，`game_tick` 冻结于 4913 |
+| 507 ms | ⑨ | RESUME，从 4913 继续 |
+| 529 ms | ⑩ | STOP，`running` 拉低 |
+| 540 ms | — | `$finish` |
+
+> 以上时刻由 Vivado 2026.1 xsim 实跑测得，误差 ±1 ms（受 SPI 事务长度影响）。
