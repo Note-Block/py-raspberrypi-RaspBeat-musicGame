@@ -392,7 +392,7 @@ rom[  0] = 8'h52;
 
         // (1) PING -> PONG
         send_rom(ROM_PING, 13);
-        drain_bytes(64);
+        drain_bytes(60);
         if ((frame_off < 0) || (fb(3) !== 8'h02)) begin
             errors = errors + 1;
             $display("[STEP  1] PING -> PONG ............ FAIL  (未收到 PONG)");
