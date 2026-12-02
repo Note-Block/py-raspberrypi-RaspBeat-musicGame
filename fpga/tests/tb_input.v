@@ -93,9 +93,9 @@ module tb_input;
 
         // ---------------- 用例 2：真实按下（抖动 1.2ms + 稳定） ----------------
         $display("  [用例 2] 按下（1.2ms 抖动，随后稳定）");
-        key = 1'b1; #300 key = 1'b0;
-        #300 key = 1'b1; #300 key = 1'b0;
-        #300 key = 1'b1;                    // 此后稳定为 1
+        key = 1'b1; #300000 key = 1'b0;
+        #300000 key = 1'b1; #300000 key = 1'b0;
+        #300000 key = 1'b1;                    // 此后稳定为 1
         #8000000;                           // 给够 5ms 消抖 + 余量
         if (stable !== 1'b1) begin
             errors = errors + 1;
@@ -105,7 +105,8 @@ module tb_input;
             $display("    FAIL: DOWN 脉冲 %0d 次（应为 1）", down_count);
         end else begin
             delay_press = t_stable_rise - t_key_rise;
-            $display("    OK  : DOWN 脉冲 1 次，消抖延迟 = %0d.%03d ms",
+            $display("    OK  : DOWN 脉冲 1 次；stable 于 %0d.%03d ms 拉高，消抖延迟 %0d.%03d ms",
+                     t_stable_rise / 1000000, (t_stable_rise % 1000000) / 1000,
                      delay_press / 1000000, (delay_press % 1000000) / 1000);
             if ((delay_press < 4700000) || (delay_press > 5400000)) begin
                 errors = errors + 1;
@@ -117,9 +118,9 @@ module tb_input;
 
         // ---------------- 用例 3：释放（抖动 1.2ms + 稳定） ----------------
         $display("  [用例 3] 松开（1.2ms 抖动，随后稳定）");
-        key = 1'b0; #300 key = 1'b1;
-        #300 key = 1'b0; #300 key = 1'b1;
-        #300 key = 1'b0;                    // 此后稳定为 0
+        key = 1'b0; #300000 key = 1'b1;
+        #300000 key = 1'b0; #300000 key = 1'b1;
+        #300000 key = 1'b0;                    // 此后稳定为 0
         #8000000;
         if (stable !== 1'b0) begin
             errors = errors + 1;
@@ -129,7 +130,8 @@ module tb_input;
             $display("    FAIL: UP 脉冲 %0d 次（应为 1）", up_count);
         end else begin
             delay_release = t_stable_fall - t_key_fall;
-            $display("    OK  : UP 脉冲 1 次，消抖延迟 = %0d.%03d ms",
+            $display("    OK  : UP 脉冲 1 次；stable 于 %0d.%03d ms 拉低，消抖延迟 %0d.%03d ms",
+                     t_stable_fall / 1000000, (t_stable_fall % 1000000) / 1000,
                      delay_release / 1000000, (delay_release % 1000000) / 1000);
             if ((delay_release < 4700000) || (delay_release > 5400000)) begin
                 errors = errors + 1;
