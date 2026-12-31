@@ -34,7 +34,7 @@ Raspberry Pi 侧：SPI0：GPIO8-11、I2C1：GPIO2-3。
 
 ```
 python main.py [-play A|B|C|NONE [延迟ms]] [-S] [-SS] [-MS] [-simulate]
-python main.py -playMusic <名称> [-pitch <fl|±N>] [-simulate]
+python main.py -playMusic <名称> [-pitch <fl|±N>] [-loop] [-simulate]
 ```
 
 | 参数 | 取值 | 含义 |
@@ -50,6 +50,7 @@ python main.py -playMusic <名称> [-pitch <fl|±N>] [-simulate]
 | `-simulate` | — | **桌面模拟运行**：不开 FPGA/屏幕，改用 pygame 窗口 与 方波合成 和 电脑键盘 |
 | `-playMusic` | `<名称>` | **MIDI 播放器**：只播音乐，不进游戏流程，详见下节 |
 | `-pitch` | `fl` 或 `±N` | 只与 `-playMusic` 同用：音高偏移（半音），`fl` 表示按 FL 导出规则补偿 |
+| `-loop` | — | 只与 `-playMusic` 同用：播完从头循环，Ctrl+C 退出 |
 
 示例：
 
@@ -69,7 +70,7 @@ python main.py -playMusic ToTheMilkyWay -pitch fl   # 真机：播放 mid/ 下�
 无血量），用于试听编曲、验证音高与声部。
 
 ```bash
-python main.py -playMusic <名称> [-pitch fl|±N] [-simulate]
+python main.py -playMusic <名称> [-pitch fl|±N] [-loop] [-simulate]
 ```
 
 **文件名查找顺序**
@@ -90,8 +91,12 @@ python main.py -playMusic <名称> [-pitch fl|±N] [-simulate]
 | `-pitch fl` | +12 | +12（该文件由 FL Studio 导出） |
 | `-pitch +12` / `-pitch -12` | 用给定值覆盖 | 用给定值覆盖 |
 
-`-pitch` 后面必须给出取值，缺值直接报错；除 `-pitch` 外，
-`-playMusic` 不接受其他参数（`-simulate` 除外，用于在没有硬件的桌面上试听）。
+`-pitch` 后面必须给出取值，缺值直接报错；`-playMusic` 只接受 `-pitch` 与 `-loop`
+两个附加参数，其余（`-play`、`-S`、`-SS`、`-MS` 等）一律报错退出；
+`-pitch` / `-loop` 单独出现而不带 `-playMusic` 也会报错。
+唯一的例外是 `-simulate`：它在 `-playMusic` 下表示"不开硬件、用桌面声卡试听"。
+
+`-loop` 表示播完一遍后从头再来，按 Ctrl+C 退出。
 
 播放时每 5 秒输出一行进度：
 
