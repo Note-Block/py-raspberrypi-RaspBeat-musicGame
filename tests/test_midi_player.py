@@ -7,7 +7,7 @@ import pytest
 
 from audio.midi_player import (
     OneShotMusicPlayer, PlayMusicError, build_plan, normalize_pitch_spec,
-    pitch_shift_for, resolve_target,
+    pitch_shift_for, resolve_target, strip_quotes,
 )
 from config import CONFIG, ms_to_tick
 from content.models import AudioEvent
@@ -65,6 +65,33 @@ def test_resolve_accepts_mid_suffix_and_case(dirs):
 def test_resolve_missing_raises(dirs):
     with pytest.raises(PlayMusicError):
         resolve_target("noSuchSong")
+
+
+# ---- 带引号 / 带空格的名称 ----
+
+def test_strip_quotes():
+    assert strip_quotes('"My Song"') == "My Song"
+    assert strip_quotes("'My Song'") == "My Song"
+    assert strip_quotes("\u201c我的歌\u201d") == "我的歌"
+    assert strip_quotes("  plain  ") == "plain"
+    assert strip_quotes('"unbalanced') == '"unbalanced'
+
+
+def test_resolve_name_with_spaces(dirs):
+    _song_dir, mid_dir = dirs
+    _write_midi(mid_dir / "My Song.mid", [("Piano", 60)])
+    # 参数里带引号（如 shell 未剥离）也能找到
+    assert resolve_target('"My Song"').path.name == "My Song.mid"
+    assert resolve_target("My Song").path.name == "My Song.mid"
+    assert resolve_target('My Song.mid'.strip('"')) is not None
+
+
+def test_resolve_song_dir_with_spaces(dirs):
+    song_dir, _mid_dir = dirs
+    _write_midi(song_dir / "My Song" / "My Song.mid", [("3x Osc 1", 60)])
+    target = resolve_target('"My Song"')
+    assert target.is_song is True
+    assert target.path.parent.name == "My Song"
 
 
 # ---- 音高偏移 ----
@@ -173,6 +200,11 @@ def test_parse_play_music_args_ok():
         ["-playMusic", "testSong", "-loop"]) == ("testSong", None, True)
     assert main.parse_play_music_args(
         ["-playMusic", "testSong", "-loop", "-pitch", "fl"]) == ("testSong", "fl", True)
+    # 名称带引号（shell 未剥离时直接进 argv）应被剥掉
+    assert main.parse_play_music_args(
+        ["-playMusic", '"My Song"']) == ("My Song", None, False)
+    assert main.parse_play_music_args(
+        ["-playMusic", '"My Song"', "-pitch", "fl"]) == ("My Song", "fl", False)
 
 
 @pytest.mark.parametrize("argv", [
@@ -183,6 +215,7 @@ def test_parse_play_music_args_ok():
     ["-playMusic", "testSong", "-play", "A"],
     ["-pitch", "+12"],                    # 只有 -pitch
     ["-loop"],                            # 只有 -loop
+    ["-playMusic", "My", "Song"],         # 空格未加引号，会被拆成两个参数
 ])
 def test_parse_play_music_args_rejects(argv):
     main = _main_module()

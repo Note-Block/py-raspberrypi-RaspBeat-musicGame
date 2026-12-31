@@ -62,6 +62,7 @@ python main.py -simulate            # 桌面：模拟运行 Windows 或 Linux
 python main.py -simulate -play A    # 桌面：模拟运行 自动演奏
 python main.py -playMusic testSong          # 真机：播放关卡曲目 testSong
 python main.py -playMusic ToTheMilkyWay -pitch fl   # 真机：播放 mid/ 下的 MIDI
+python main.py -playMusic "My Song" -loop   # 名称含空格：用双引号括起来
 ```
 
 ## MIDI 播放器（`-playMusic`）
@@ -81,7 +82,9 @@ python main.py -playMusic <名称> [-pitch fl|±N] [-loop] [-simulate]
 2. 找不到关卡曲目，再找独立 MIDI：`mid/<名称>.mid`（根目录 `mid/` 文件夹）。
    命中则播放**全部轨道**，默认**不做音高偏移**。
 
-名称可以带或不带 `.mid` 后缀，大小写不敏感。
+名称可以带或不带 `.mid` 后缀，大小写不敏感。**名称含空格时要用双引号括起来**，
+例如 `"My Song"`；不加引号会被 shell 拆成多个参数，程序会提示你补引号。
+引号由 shell 剥离或原样传入都可以（程序会再剥一次，“ ” 这种全角引号同样识别）。
 
 **音高偏移**
 

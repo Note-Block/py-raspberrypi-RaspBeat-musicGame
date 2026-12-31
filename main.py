@@ -14,6 +14,8 @@
     python3 main.py -playMusic ToTheMilkyWay -pitch fl  # 按 FL 导出做音高补偿
     python3 main.py -playMusic testSong -pitch -12 # 指定音高偏移（半音）
     python3 main.py -playMusic testSong -loop      # 循环播放
+    python3 main.py -playMusic "My Song"           # 名称含空格时用双引号括起来
+    python3 main.py -playMusic "My Song" -pitch fl -loop
 
 参数：
     -play A|B|C|NONE   游玩模式（默认 NONE；B 后可跟数字指定随机延迟 ms）
@@ -112,7 +114,7 @@ def parse_play_music_args(argv):
     -playMusic 只接受 -pitch 与 -loop 两个附加参数，其他一律报错；
     -pitch 后面必须紧跟偏移值（fl 或带符号整数）。
     """
-    from audio.midi_player import PlayMusicError, normalize_pitch_spec
+    from audio.midi_player import PlayMusicError, normalize_pitch_spec, strip_quotes
 
     name = None
     pitch_spec = None
@@ -121,9 +123,13 @@ def parse_play_music_args(argv):
     while i < len(argv):
         a = argv[i]
         if _is_play_music_flag(a):
-            if i + 1 >= len(argv) or argv[i + 1].startswith("-"):
+            # 带引号的名称（如 "-Song" 或 "My Song"）以引号开头，不算“缺参数”
+            quoted = i + 1 < len(argv) and argv[i + 1][:1] in ('"', "'", "\u201c", "\u2018", "\uff02")
+            if i + 1 >= len(argv) or (argv[i + 1].startswith("-") and not quoted):
                 raise PlayMusicError("-playMusic 后面必须给出文件名称")
-            name = argv[i + 1]
+            name = strip_quotes(argv[i + 1])
+            if not name:
+                raise PlayMusicError("-playMusic 后面必须给出文件名称")
             i += 2
             continue
         if a in ("-pitch", "--pitch"):
@@ -136,6 +142,10 @@ def parse_play_music_args(argv):
             loop = True
             i += 1
             continue
+        if not a.startswith("-"):
+            raise PlayMusicError(
+                f"无法识别的参数：{a}（文件名含空格时请用双引号括起来，"
+                f'例如 -playMusic "My Song"）')
         raise PlayMusicError(f"-playMusic 不能与 {a} 同时使用")
     if name is None:
         raise PlayMusicError("-playMusic 后面必须给出文件名称")

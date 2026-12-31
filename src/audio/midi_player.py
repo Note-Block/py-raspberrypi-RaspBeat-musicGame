@@ -26,6 +26,26 @@ from hardware.fpga_link import FpgaLink
 PITCH_SPEC_FL = "fl"
 TAIL_MS = 1000          # 末音符结束后多等一点，让最后一个音自然收尾
 
+# 允许被两端引号包住的名称（shell 已剥离的不会走到这里，这里兜的是
+# 直接传 argv、批处理、快捷方式等把引号一起带进来的场景）
+_QUOTE_PAIRS = (
+    ('"', '"'),
+    ("'", "'"),
+    ("\u201c", "\u201d"),   # “ ”
+    ("\u2018", "\u2019"),   # ‘ ’
+    ("\uff02", "\uff02"),   # ＂
+)
+
+
+def strip_quotes(text: str) -> str:
+    """去掉首尾成对的引号（不配对时原样返回）。"""
+    s = text.strip()
+    if len(s) >= 2:
+        for left, right in _QUOTE_PAIRS:
+            if s[0] == left and s[-1] == right:
+                return s[1:-1].strip()
+    return s
+
 
 class PlayMusicError(ValueError):
     """参数或文件解析失败（main 捕获后打印提示并退出）。"""
@@ -103,11 +123,15 @@ def _find_midi(directory: Path, stem: str) -> Optional[Path]:
 
 
 def resolve_target(name: str) -> PlayTarget:
-    """定位 MIDI：先 song/（关卡曲目），再 mid/（独立 MIDI）。"""
-    raw = name.strip()
+    """定位 MIDI：先 song/（关卡曲目），再 mid/（独立 MIDI）。
+
+    名称两端允许带引号（含空格的名称在 shell 里需要双引号），这里统一剥离。
+    """
+    raw = strip_quotes(name)
     if not raw:
         raise PlayMusicError("-playMusic 后面必须给出文件名称")
     stem = raw[:-4] if raw.lower().endswith(".mid") else raw
+    stem = stem.strip()
 
     song_dir = CONFIG.PATHS.SONG_DIR
     song_pkg = _find_subdir(song_dir, stem)
