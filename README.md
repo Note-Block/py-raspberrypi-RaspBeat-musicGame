@@ -34,6 +34,7 @@ Raspberry Pi 侧：SPI0：GPIO8-11、I2C1：GPIO2-3。
 
 ```
 python main.py [-play A|B|C|NONE [延迟ms]] [-S] [-SS] [-MS] [-simulate]
+python main.py -playMusic <名称> [-pitch <fl|±N>] [-simulate]
 ```
 
 | 参数 | 取值 | 含义 |
@@ -47,6 +48,8 @@ python main.py [-play A|B|C|NONE [延迟ms]] [-S] [-SS] [-MS] [-simulate]
 | `-SS` | — | 仅结算界面静音 |
 | `-MS` | — | 标题音乐 与 菜单预览音乐静音 |
 | `-simulate` | — | **桌面模拟运行**：不开 FPGA/屏幕，改用 pygame 窗口 与 方波合成 和 电脑键盘 |
+| `-playMusic` | `<名称>` | **MIDI 播放器**：只播音乐，不进游戏流程，详见下节 |
+| `-pitch` | `fl` 或 `±N` | 只与 `-playMusic` 同用：音高偏移（半音），`fl` 表示按 FL 导出规则补偿 |
 
 示例：
 
@@ -56,7 +59,49 @@ python main.py -play A              # 真机：自动演奏验证
 python main.py -play B 80 -S        # 真机：模拟人手 ±80ms，关卡内静音
 python main.py -simulate            # 桌面：模拟运行 Windows 或 Linux
 python main.py -simulate -play A    # 桌面：模拟运行 自动演奏
+python main.py -playMusic testSong          # 真机：播放关卡曲目 testSong
+python main.py -playMusic ToTheMilkyWay -pitch fl   # 真机：播放 mid/ 下的 MIDI
 ```
+
+## MIDI 播放器（`-playMusic`）
+
+用途：把一首 MIDI 直接送到 FPGA 的 8 路蜂鸣器播放，不进入游戏流程（无判定、无画面、
+无血量），用于试听编曲、验证音高与声部。
+
+```bash
+python main.py -playMusic <名称> [-pitch fl|±N] [-simulate]
+```
+
+**文件名查找顺序**
+
+1. 先找关卡曲目：`song/<名称>/<名称>.mid`。
+   命中则按关卡音乐的规则播放：只播音乐轨道（FL 通道 1~5，谱面轨与休息轨不出声），
+   并施加标准的 FL 八度补偿（`CONFIG.MIDI.OCTAVE_SHIFT`，即 +12）。
+2. 找不到关卡曲目，再找独立 MIDI：`mid/<名称>.mid`（根目录 `mid/` 文件夹）。
+   命中则播放**全部轨道**，默认**不做音高偏移**。
+
+名称可以带或不带 `.mid` 后缀，大小写不敏感。
+
+**音高偏移**
+
+| 用法 | 关卡曲目（`song/`） | 独立 MIDI（`mid/`） |
+|------|---------------------|---------------------|
+| 不给 `-pitch` | +12（标准 FL 补偿） | 0（原样播放） |
+| `-pitch fl` | +12 | +12（该文件由 FL Studio 导出） |
+| `-pitch +12` / `-pitch -12` | 用给定值覆盖 | 用给定值覆盖 |
+
+`-pitch` 后面必须给出取值，缺值直接报错；除 `-pitch` 外，
+`-playMusic` 不接受其他参数（`-simulate` 除外，用于在没有硬件的桌面上试听）。
+
+播放时每 5 秒输出一行进度：
+
+```
+PlayMusic: song/testSong/testSong.mid [关卡曲目 仅音乐轨道]
+PlayMusic: 音高偏移 +12 半音 音符 594 音频事件 574 时长 23.3s
+PlayMusic:   5.0 / 23.3 s
+```
+
+时长统计到最后一个音符的自然收尾，播完自动退出，Ctrl+C 可随时中断。
 
 ## 桌面模拟运行（`-simulate`）
 

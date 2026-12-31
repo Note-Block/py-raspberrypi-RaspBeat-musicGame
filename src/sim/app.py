@@ -66,5 +66,15 @@ def create_sim_backend():
     return fpga, display
 
 
+def create_sim_audio_link():
+    """只开音频与时钟，不开窗口（`-playMusic -simulate` 的桌面试听用）。"""
+    _TIMER.raise_()
+
+    audio = SquareWaveSynth()
+    audio.init()
+
+    return RealtimeFpgaLink(audio)
+
+
 def shutdown_sim_backend() -> None:
     _TIMER.restore()

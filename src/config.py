@@ -286,6 +286,7 @@ class _Fonts:
 class _Paths:
     """资源路径。"""
     SONG_DIR = PROJECT_ROOT / "song"
+    MID_DIR = PROJECT_ROOT / "mid"              # -playMusic 的独立 MIDI 目录
     RES_DIR = PROJECT_ROOT / "res"
     GRADE_FILE = PROJECT_ROOT / "grade.json"
 

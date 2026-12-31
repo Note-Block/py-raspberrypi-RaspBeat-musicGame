@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import mido
 
@@ -99,8 +99,11 @@ def _iter_raw_notes(midi: mido.MidiFile) -> Tuple[List[RawNote], int]:
     return notes, total_ticks
 
 
-def parse_midi(path: Path) -> MidiParseResult:
-    """解析 MIDI 文件，返回 TempoMap + 音乐音符 + 谱面原始音符。"""
+def parse_midi(path: Path, octave_shift: Optional[int] = None) -> MidiParseResult:
+    """解析 MIDI 文件，返回 TempoMap + 音乐音符 + 谱面原始音符。
+
+    octave_shift 为 None 时使用 CONFIG.MIDI.OCTAVE_SHIFT（FL 导出的标准补偿）。
+    """
     midi = mido.MidiFile(str(path))
     tempo_events = _iter_tempo_events(midi)
     raw_notes, total_ticks = _iter_raw_notes(midi)
@@ -117,13 +120,13 @@ def parse_midi(path: Path) -> MidiParseResult:
     single_ch = CONFIG.MIDI.CHART_SINGLE_CHANNEL
     long_ch = CONFIG.MIDI.CHART_LONG_CHANNEL
     break_ch = CONFIG.MIDI.BREAK_CHANNEL
-    shift = CONFIG.MIDI.OCTAVE_SHIFT
+    shift = CONFIG.MIDI.OCTAVE_SHIFT if octave_shift is None else octave_shift
     for rn in raw_notes:
         if rn.fl_channel in music_channels:
             result.music_notes.append(MusicNote(
                 start_time=ms_to_tick(tempo_map.tick_to_ms(rn.start_tick)),
                 end_time=ms_to_tick(tempo_map.tick_to_ms(rn.end_tick)),
-                midi_note=min(rn.pitch + shift, 127),  # FL 导出低 8 度，上移补偿
+                midi_note=max(0, min(rn.pitch + shift, 127)),  # FL 导出低 8 度，上移补偿
                 track_index=rn.track_index,
                 channel=rn.channel,
                 source_index=rn.source_index,
@@ -149,9 +152,11 @@ def parse_midi(path: Path) -> MidiParseResult:
     return result
 
 
-def parse_midi_full(path: Path) -> Tuple[TempoMap, List[MusicNote]]:
+def parse_midi_full(path: Path, octave_shift: Optional[int] = None) -> Tuple[TempoMap, List[MusicNote]]:
     """解析完整 MIDI：所有轨道的音符都视为音乐（不分 FL channel，不做谱面/休息
-    检测），音高保留 OCTAVE_SHIFT（+12）补偿。供整曲试听（test_play_midi）用。
+    检测），音高默认保留 OCTAVE_SHIFT（+12）补偿。供整曲试听（test_play_midi）用。
+
+    octave_shift 为 None 时使用 CONFIG.MIDI.OCTAVE_SHIFT；传 0 表示不做任何补偿。
     """
     midi = mido.MidiFile(str(path))
     tempo_events = _iter_tempo_events(midi)
@@ -161,13 +166,13 @@ def parse_midi_full(path: Path) -> Tuple[TempoMap, List[MusicNote]]:
         tempo_events=tempo_events or [(0, CONFIG.MIDI.DEFAULT_TEMPO_US)],
         total_ticks=total_ticks,
     )
-    shift = CONFIG.MIDI.OCTAVE_SHIFT
+    shift = CONFIG.MIDI.OCTAVE_SHIFT if octave_shift is None else octave_shift
     notes: List[MusicNote] = []
     for rn in raw_notes:
         notes.append(MusicNote(
             start_time=ms_to_tick(tempo_map.tick_to_ms(rn.start_tick)),
             end_time=ms_to_tick(tempo_map.tick_to_ms(rn.end_tick)),
-            midi_note=min(rn.pitch + shift, 127),
+            midi_note=max(0, min(rn.pitch + shift, 127)),
             track_index=rn.track_index,
             channel=rn.channel,
             source_index=rn.source_index,
